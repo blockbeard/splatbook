@@ -57,6 +57,7 @@
 					isGm={seat.isGm}
 					mine={seat.id === mySeatId}
 					hand={handOf(seat.id)?.count ?? 0}
+					avatar
 				/>
 
 				{#if durable}
@@ -89,7 +90,7 @@
 		<ul class="rail__list">
 			{#each waiting as seat (seat.id)}
 				<li class="seat seat--waiting">
-					<SeatName name={seat.name} />
+					<SeatName name={seat.name} avatar />
 					{#if isGm}
 						<span class="seat__actions">
 							<form method="POST" action="?/admit">
@@ -112,27 +113,32 @@
 	.rail {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
-		min-inline-size: 12rem;
+		gap: 0.6rem;
+		min-inline-size: 0;
 	}
+	.rail h2 {
+		margin: 0;
+		padding-block-end: 0.3rem;
+		border-block-end: 1px solid var(--ct-rule);
+		font-size: var(--ct-step-body);
+		color: var(--ct-mark);
+	}
+	/* Seats across, in fixed tracks, as a Challenge lays its adventurers out:
+	   the two modes are one table, and people stay where they were. */
 	.rail__list {
 		list-style: none;
 		margin: 0 0 1rem;
 		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+		gap: 1.25rem 1.5rem;
+		align-items: start;
 	}
 	.seat {
-		border-block-start: 1px solid var(--ct-rule);
-		padding-block-start: 0.5rem;
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.4rem;
-	}
-	.seat--mine {
-		border-block-start-color: var(--ct-rule-strong);
 	}
 	.seat__durable {
 		border-radius: 4px;

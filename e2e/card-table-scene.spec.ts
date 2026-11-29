@@ -117,8 +117,7 @@ test('the scene, lettered creatures and their HD, shared between two browsers', 
 	await expect(gm.getByRole('button', { name: 'King of Swords: Defense down one' })).toBeVisible();
 	await expect(gm.getByText('3 of 3 up')).toBeVisible();
 
-	// The GM puts Zombie A on the Pillar.
-	await gm.getByText('3 of 3 up').click();
+	// The GM puts Zombie A on the Pillar. Three creatures are open already.
 	await gm.getByLabel('Where Zombie A is').selectOption({ label: "King's Pillar" });
 	await expect(gmScene.locator('.scene__row', { hasText: "King's Pillar" })).toContainText(
 		'Zombie A'
@@ -126,7 +125,6 @@ test('the scene, lettered creatures and their HD, shared between two browsers', 
 
 	// --- The player marks the damage and a kill: anyone's, not only the GM's. ---
 	await expect(player.getByText('3 of 3 up')).toBeVisible(POLLED);
-	await player.getByText('3 of 3 up').click();
 	await player.getByRole('button', { name: 'Zombie B: Health down one' }).click();
 	await expect(player.getByRole('button', { name: 'Zombie B: Health down one' })).toBeDisabled(
 		POLLED
@@ -202,6 +200,8 @@ test('an action says what it does, and links to the rule', async ({ page }) => {
 	await page.getByRole('button', { name: 'Initiative for Imp' }).click();
 	await expect(page.locator('.guide')).toContainText('your turn', POLLED);
 
+	// The menu opens with a card picked up, or to read at any time.
+	await page.getByRole('button', { name: 'See the actions' }).click();
 	const line = page.locator('.actions__rule');
 	await expect(line).toContainText('Point at an action');
 

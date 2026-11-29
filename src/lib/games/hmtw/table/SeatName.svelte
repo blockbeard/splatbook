@@ -16,11 +16,14 @@
 	for the same reason: two callers, one look.
 -->
 <script lang="ts">
+	import Avatar from './Avatar.svelte';
+
 	let {
 		name,
 		isGm = false,
 		mine = false,
-		hand = null
+		hand = null,
+		avatar = false
 	}: {
 		name: string;
 		isGm?: boolean;
@@ -29,11 +32,14 @@
 		/** How many cards they hold. Public — you can count a hand across a real
 		 * table — but never *which*. Null leaves it out entirely. */
 		hand?: number | null;
+		/** Lead with their mark: two letters to find them by at a glance. */
+		avatar?: boolean;
 	} = $props();
 </script>
 
 <span class="ct-seat">
-	<span class="ct-seat__name">{name}</span>
+	{#if avatar}<Avatar {name} {mine} />{/if}
+	<span class="ct-seat__name" class:ct-seat__name--mine={mine}>{name}</span>
 	{#if isGm}<span class="ct-seat__tag">GM</span>{/if}
 	{#if mine}<span class="ct-seat__tag ct-seat__tag--mine">you</span>{/if}
 	{#if hand !== null}<span class="ct-seat__hand">{hand} in hand</span>{/if}

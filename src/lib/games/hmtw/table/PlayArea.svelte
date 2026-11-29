@@ -14,6 +14,7 @@
 	until they are used, and then they come here, labelled.
 -->
 <script lang="ts">
+	import Avatar from './Avatar.svelte';
 	import Card from './Card.svelte';
 	import { stepOn } from './guide';
 	import type { FaceIndex } from './faces';
@@ -25,6 +26,7 @@
 		table,
 		seats,
 		faces,
+		mySeatId = null,
 		runs = false,
 		busy = false,
 		onCommand
@@ -32,6 +34,8 @@
 		table: ProjectedTable;
 		seats: readonly { id: string; name: string }[];
 		faces: FaceIndex;
+		/** The viewer's seat, so a card of theirs carries their filled mark. */
+		mySeatId?: string | null;
 		/** Whether this viewer runs the table, and so moves the round on. */
 		runs?: boolean;
 		busy?: boolean;
@@ -107,7 +111,13 @@
 						pick={{ zone: `${holder}`, card }}
 					/>
 					<p class="play__what">
-						<span class="play__who">{nameOf(play?.by ?? holder)}</span>
+						<span class="play__who"
+							><Avatar
+								name={nameOf(play?.by ?? holder)}
+								mine={(play?.by ?? holder) === mySeatId}
+								small
+							/>{nameOf(play?.by ?? holder)}</span
+						>
 						{#if play}
 							<span class="play__action">{play.action}</span>
 							{#if aimText(play)}<span class="play__target">{aimText(play)}</span>{/if}
@@ -126,7 +136,11 @@
 						pick={{ zone: down.zone }}
 					/>
 					<p class="play__what">
-						<span class="play__who">{nameOf(down.holder)}</span>
+						<span class="play__who"
+							><Avatar name={nameOf(down.holder)} mine={down.holder === mySeatId} small />{nameOf(
+								down.holder
+							)}</span
+						>
 						<span class="play__action">{down.label}</span>
 						{#if down.aim && aimText(down.aim)}<span class="play__target">{aimText(down.aim)}</span
 							>{/if}
@@ -159,6 +173,8 @@
 	}
 	.play h2 {
 		margin: 0 0 0.5rem;
+		font-size: var(--ct-step-body);
+		color: var(--ct-mark);
 	}
 	.play__cards {
 		list-style: none;
@@ -184,6 +200,9 @@
 	}
 	.play__who {
 		font-family: 'IM Fell Great Primer SC', Georgia, serif;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
 	}
 	.play__action {
 		color: var(--ct-mark);

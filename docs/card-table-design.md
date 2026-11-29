@@ -110,6 +110,67 @@ go.
 A table that lights up like a pinball machine because somebody picked up a card
 is a table you cannot read.
 
+## The layout: three bands
+
+*Added 28 November 2026, after Session 14 and Chris's notes on a mockup.*
+
+The Challenge used to be one column: guide, round strip, cards in play, the
+deal, the scene, the decks, the combatants, and at the bottom the hand with
+"Your move" under it. Everything was there and nothing was where you were
+looking. The hand scrolled away while you read the fight, and the fight
+scrolled away while you chose a card.
+
+On a screen 62rem wide or more it is three bands, and only the middle one
+scrolls:
+
+- **The bar**, at the top: the table's name, the mode, the round and the
+  initiative number, and under them the guide: what the table is waiting for
+  and the button that moves it on. Two lines where there were four, and the
+  guide has the second to itself so the bar is the same height whatever it
+  says. It shared the first line for a day, and a long sentence made the bar
+  taller and pushed the fight down under the pointer.
+- **The fight**, in the middle, with a panel beside it. The fight is two lines,
+  the adventurers and then the enemies with the GM's seat at the end. The panel
+  holds what you look up and do not act on: who is in which zone, and the decks
+  with their discards and "look through".
+- **The dock**, at the foot: your hand, what you are about to play said back in
+  words, and the buttons. The filled button is last, in the bottom right
+  corner.
+
+The bands are `position: sticky` inside an ordinary scrolling page, not a
+fixed-height app. The shell keeps its header and footer and does not need to
+know this page is different.
+
+**The menu of actions opens out of the dock.** Picking a card on your turn opens
+it above the hand, so the hand never moves, and putting the card down shuts it.
+"See the actions" opens the same menu at any time, with no card and whether or
+not it is your turn, to read. The menu lays the four suits out as columns with
+the any-suit actions under them, and the chosen action's rule and its targets
+sit beside it.
+
+**You are always first.** The adventurers are ordered for whoever is looking:
+you, then whoever stands in your zone, then the rest by zone in the GM's order
+(`seat-order.ts`). Nobody moves unless somebody changes zone.
+
+**People have a mark.** Two letters in a ring, made from the name
+(`monogram.ts`): on the seat, in the zone list and on a played card. Yours is
+filled, in the same ink as the primary button, and it is the only filled mark
+on the table. Nothing is uploaded and nothing is fetched.
+
+**Nothing is said twice.** The round state is in the bar and nowhere else. A
+seat request is in the bar, and the second list of them further down is gone.
+The GM's quiet "End the round" steps aside when the guide's own button says the
+same thing. The Fool's note is with the decks it is about.
+
+Below 62rem the same parts stack in one column in the old order, the guide line
+pins itself as before, and the play button goes in a bar fixed to the bottom of
+the screen once a card is picked. The menu comes after the hand there, so
+picking a card does not push the hand out from under a thumb.
+
+On a wide screen with a mouse, buttons and fields are 2.25rem tall, not 2.75rem,
+so more of the fight fits between the bar and the dock. Anything with a touch
+screen keeps the 44px floor.
+
 ## Two things only rendering could tell me
 
 Both were invisible in the CSS and obvious on screen, which is the argument for

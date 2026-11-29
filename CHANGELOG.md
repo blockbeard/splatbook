@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The actions can be read without picking a card.** "See the actions", by the
+  hand, opens the menu at any time, whether or not it is your turn, with the
+  rule for whichever action you choose. Asked for after Session 14, so a player
+  can think about their options while they wait.
+- **Everybody at a card table has a mark**: two letters from their name in a
+  ring, on their seat, in the zone list and on the cards they play. Yours is
+  filled. Nothing is uploaded.
+
 ### Changed
 
 - **Card values sit level with their suit.** The numerals were in IM Fell, which
@@ -16,6 +26,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Garamond 500, whose figures are all one height, and the glyph is centred on
   the figure itself. The owner's mark on a face-down card follows. One new
   self-hosted font file (EB Garamond 500, OFL, already a dependency).
+- **The card table is laid out as three bands on a wide screen.** A bar at the
+  top holds the table's name, the mode, the round and initiative number, and
+  under them the guide and its button. The fight is in the middle, with a panel beside it for
+  who is in which zone and for the decks and their discards. Your hand is docked
+  at the foot with the buttons that play it. Only the fight scrolls, so your
+  hand, the zones and the discard piles are always on screen. Every control is
+  still one left click; nothing needs a right click or a drag. A narrow screen
+  keeps one column. `docs/card-table-design.md` has the reasoning.
+  - Picking a card on your turn opens the menu of actions above your hand, and
+    putting the card down shuts it. The menu's four suits are columns, and the
+    chosen action's rule and its targets sit beside it.
+  - Adventurers are on one line and enemies on the next, with the GM's seat at
+    the end of the enemies' line.
+  - Your own seat is always first, then whoever is in your zone, then the rest
+    zone by zone.
+  - "Out of turn" is a button by the hand; it was a fold under "Your move".
+  - An enemy group of four or fewer starts open, with its creatures side by
+    side. A larger group starts folded, as before.
+  - Decks mode has the same bar and the same panel, with seats across the
+    table.
+  - The round state, a seat request and "End the round" each appear once. The
+    second "Waiting" list in a Challenge is gone; the request is in the bar.
+- **The card table fills the window at 1400px and wider.** The rules
+  reference's column cap reached this page too, and left a white band down the
+  right.
+
 - **The four suit glyphs are redrawn as one set.** They were built from basic
   shapes in different weights, and at card size the wand read as a slash and the
   sword as a dagger. The new ones are solid silhouettes after Pamela Colman

@@ -22,10 +22,12 @@
 	import type { ProjectedTable } from '$lib/card-table/client-types';
 	import { placeablePeople, strandedBy, whoIsWhere } from './scene-view';
 	import { PictureTooLarge, fetchPicture, preparePicture } from '$lib/card-table/picture';
+	import Avatar from './Avatar.svelte';
 
 	let {
 		table,
 		seats,
+		mySeatId = null,
 		isGm = false,
 		busy = false,
 		onCommand,
@@ -34,6 +36,8 @@
 	}: {
 		table: ProjectedTable;
 		seats: { id: string; name: string; status: string; isGm: boolean }[];
+		/** The viewer's seat, so their own name stands out in its zone. */
+		mySeatId?: string | null;
 		isGm?: boolean;
 		busy?: boolean;
 		onCommand: (command: unknown) => void;
@@ -170,13 +174,22 @@
 							<span class="scene__nobody">nobody</span>
 						{:else}
 							{#each row.people as person, i (person.id)}
-								<!-- The separator is an expression, not template whitespace, which
-								     Svelte trims: "Zombie B,Zombie C" was the result. -->
-								<span class="scene__who" class:scene__who--down={person.down}
-									>{person.label}{#if person.stats}<span class="scene__hp"
-											><span class="sr-only">,</span> {person.stats}</span
+								<!-- One tag a person, so a zone reads as a list of who is in it
+								     and yours is the filled one. The comma is for a screen reader,
+								     which gets no boxes; an expression, not template whitespace,
+								     which Svelte trims: "Zombie B,Zombie C" was the result. -->
+								<span
+									class="scene__who"
+									class:scene__who--down={person.down}
+									class:scene__who--mine={person.id === mySeatId}
+									>{#if person.kind === 'adventurer'}<Avatar
+											name={person.label}
+											mine={person.id === mySeatId}
+											small
+										/>{/if}<span class="scene__name">{person.label}</span>{#if person.stats}<span
+											class="scene__hp"><span class="sr-only">,</span> {person.stats}</span
 										>{/if}{#if person.down}<span class="sr-only">, down</span>{/if}</span
-								>{i < row.people.length - 1 ? ', ' : ''}
+								><span class="sr-only">{i < row.people.length - 1 ? ', ' : ''}</span>
 							{/each}
 						{/if}
 					</dd>
@@ -272,7 +285,7 @@
 	.scene__picture img {
 		display: block;
 		max-inline-size: 100%;
-		max-block-size: 45vh;
+		max-block-size: min(45vh, 16rem);
 		object-fit: contain;
 		border: 1px solid var(--ct-rule);
 		border-radius: 3px;
@@ -321,6 +334,8 @@
 	}
 	.scene h2 {
 		margin: 0;
+		font-size: var(--ct-step-body);
+		color: var(--ct-mark);
 	}
 	.scene__empty {
 		margin: 0;
@@ -329,13 +344,13 @@
 	.scene__rows {
 		margin: 0;
 		display: grid;
-		gap: 0.35rem;
+		gap: 0.7rem;
 	}
+	/* The zone's name over the people in it: the panel is narrow, and a name
+	   column beside them left a third of it empty. */
 	.scene__row {
 		display: grid;
-		grid-template-columns: minmax(6rem, max-content) 1fr;
-		gap: 0.75rem;
-		align-items: baseline;
+		gap: 0.3rem;
 	}
 	.scene__row dt {
 		font-family: 'IM Fell Great Primer SC', Georgia, serif;
@@ -344,7 +359,30 @@
 	.scene__row dd {
 		margin: 0;
 		font-family: 'IM Fell English', Georgia, serif;
-		font-size: 1.05rem;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem;
+		align-items: center;
+	}
+	.scene__who {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.15rem 0.45rem;
+		border: 1px solid var(--ct-rule-strong);
+		border-radius: 3px;
+		line-height: 1.3;
+	}
+	/* Yours: the same ink-filled stamp as your seat's mark. */
+	.scene__who--mine {
+		background: var(--ct-mark);
+		color: var(--ct-table);
+		border-color: var(--ct-mark);
+	}
+	.scene__who--mine :global(.ct-avatar) {
+		border-color: var(--ct-table);
+		background: none;
+		color: inherit;
 	}
 	.scene__row--unplaced dt,
 	.scene__row--unplaced dd {
@@ -357,10 +395,14 @@
 	.scene__hp {
 		font-variant-numeric: tabular-nums;
 		color: var(--ct-quiet);
+		font-size: var(--ct-step-label);
 	}
 	.scene__who--down {
-		text-decoration: line-through;
+		border-style: dashed;
 		color: var(--ct-quiet);
+	}
+	.scene__who--down .scene__name {
+		text-decoration: line-through;
 	}
 	.scene__gm {
 		display: flex;

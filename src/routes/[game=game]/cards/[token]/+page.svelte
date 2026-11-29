@@ -13,6 +13,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import DecksMode from '$lib/games/hmtw/table/DecksMode.svelte';
 	import ChallengeMode from '$lib/games/hmtw/table/ChallengeMode.svelte';
+	import RoundStatus from '$lib/games/hmtw/table/RoundStatus.svelte';
 	import { buildFaces } from '$lib/games/hmtw/table/faces';
 	import { pollingTransport } from '$lib/card-table-sync';
 	import { fetchSince, newRequestKey, sendCommand } from '$lib/card-table/client';
@@ -161,6 +162,14 @@
 	 */
 	const seatedId = $derived(admitted ? mySeatId : null);
 	const isGm = $derived(admitted && table.gmSeat === mySeatId);
+	/** The GM, or anyone at the table while nobody holds the GM's seat. */
+	const runs = $derived(admitted && (!table.gmSeat || table.gmSeat === mySeatId));
+	const challengePack = $derived(data.pack['data/challenge.json'] as never);
+
+	/** How tall the bar at the top is, for whatever is pinned under it. */
+	let topHeight = $state(0);
+	/** How tall the pinned guide is on a phone, so a jump can land clear of it. */
+	let guideHeight = $state(0);
 
 	/** The move that would put the last card back, if it is one you may make. */
 	const reversal = $derived(
@@ -351,13 +360,102 @@
 
 <svelte:head><title>{data.name} — card table</title></svelte:head>
 
-<div class="ct ct-page">
-	<header class="ct-page__head">
+<div
+	class="ct ct-page"
+	style:--ct-top-h={topHeight ? `${topHeight}px` : null}
+	style:--guide-h="{guideHeight}px"
+>
+	<!--
+		One bar for everything about the table as a whole: its name, which mode it
+		is in, where the round has got to, and the controls that act on all of it.
+		These were four rows (title, mode buttons, guide line, round strip) and
+		took the top third of a laptop screen before a card was drawn. On a wide
+		screen the bar stays put while the fight scrolls under it.
+	-->
+	<div
+		class="ct-top"
+		class:ct-top--guided={table.mode === 'challenge'}
+		bind:offsetHeight={topHeight}
+	>
 		<h1>{data.name}</h1>
 		{#if mySeat === null}
 			<p class="ct-page__watching">You are watching.</p>
 		{/if}
-	</header>
+
+		{#if admitted}
+			<div class="modes">
+				{#if isGm}
+					<!-- Switching is the GM's: leaving a Challenge sweeps every hand on
+					     the table, which is not something one player does to everyone. -->
+					<button
+						type="button"
+						class="ct-btn"
+						class:ct-btn--on={table.mode === 'decks'}
+						aria-pressed={table.mode === 'decks'}
+						onclick={leaveChallenge}
+					>
+						Decks
+					</button>
+					<button
+						type="button"
+						class="ct-btn"
+						class:ct-btn--on={table.mode === 'challenge'}
+						aria-pressed={table.mode === 'challenge'}
+						onclick={() => run({ type: 'set-mode', mode: 'challenge' })}>Challenge</button
+					>
+				{:else}
+					<span class="modes__state">{table.mode === 'challenge' ? 'Challenge' : 'Decks'}</span>
+				{/if}
+			</div>
+		{/if}
+
+		{#snippet tableEnd()}
+			{#if admitted}
+				<div class="ct-top__end">
+					<!-- The undo this table has: pick the card up and put it back. Anybody
+					     may, which is why nothing here refuses a misplay in the first
+					     place. It hides itself when the last move touched a hand that is
+					     not yours, since that is the one place reach stops. -->
+					{#if reversal}
+						<button
+							type="button"
+							class="ct-btn modes__undo"
+							disabled={busy}
+							onclick={() => reversal && run(reversal.command)}>{reversal.label}</button
+						>
+					{/if}
+					{#if isGm}
+						<!-- Last, and alone on the right: this one throws work away, and it
+						     should never sit under a thumb aiming for the undo. Destructive,
+						     and therefore *quiet*: it takes its safety from sitting apart
+						     from the controls a thumb is aiming for and from asking before it
+						     acts, not from shouting. -->
+						<button type="button" class="ct-btn ct-btn--quiet modes__reset" onclick={resetTable}
+							>Reset the table</button
+						>
+					{/if}
+				</div>
+			{/if}
+		{/snippet}
+
+		{#if table.mode === 'challenge'}
+			<RoundStatus
+				{table}
+				{seats}
+				words={challengePack}
+				waiting={seats.filter((s) => s.status === 'pending')}
+				{isGm}
+				{runs}
+				{busy}
+				hasHand={seatedId !== null && !!table.zones[`seat:${seatedId}:hand`]}
+				bind:guideHeight
+				onCommand={run}
+				end={tableEnd}
+			/>
+		{:else}
+			{@render tableEnd()}
+		{/if}
+	</div>
 
 	{#if mySeat === null}
 		<form
@@ -411,60 +509,12 @@
 		<p aria-live="polite" aria-atomic="true">{saidB}</p>
 	</div>
 
-	{#if admitted}
-		<div class="modes">
-			{#if isGm}
-				<!-- Switching is the GM's: leaving a Challenge sweeps every hand on
-				     the table, which is not something one player does to everyone. -->
-				<button
-					type="button"
-					class="ct-btn"
-					class:ct-btn--on={table.mode === 'decks'}
-					onclick={leaveChallenge}
-				>
-					Decks
-				</button>
-				<button
-					type="button"
-					class="ct-btn"
-					class:ct-btn--on={table.mode === 'challenge'}
-					onclick={() => run({ type: 'set-mode', mode: 'challenge' })}>Challenge</button
-				>
-			{:else}
-				<span class="modes__state">{table.mode === 'challenge' ? 'Challenge' : 'Decks'}</span>
-			{/if}
-			<!-- The undo this table has: pick the card up and put it back. Anybody
-			     may, which is why nothing here refuses a misplay in the first
-			     place. It hides itself when the last move touched a hand that is
-			     not yours, since that is the one place reach stops. -->
-			{#if reversal}
-				<button
-					type="button"
-					class="ct-btn modes__undo"
-					disabled={busy}
-					onclick={() => reversal && run(reversal.command)}>{reversal.label}</button
-				>
-			{/if}
-			{#if isGm}
-				<!-- Last, and alone on the right: this one throws work away, and it
-				     should never sit under a thumb aiming for the undo. -->
-				<!-- Destructive, and therefore *quiet*: it takes its safety from sitting
-				     apart from the controls a thumb is aiming for and from asking
-				     before it acts, not from shouting. -->
-				<button type="button" class="ct-btn ct-btn--quiet modes__reset" onclick={resetTable}
-					>Reset the table</button
-				>
-			{/if}
-		</div>
-	{/if}
-
 	{#if table.mode === 'challenge'}
 		<ChallengeMode
 			{table}
 			{seats}
 			{faces}
-			challengePack={data.pack['data/challenge.json'] as never}
-			waiting={seats.filter((s) => s.status === 'pending')}
+			{challengePack}
 			mySeatId={seatedId}
 			canAct={admitted}
 			{busy}
@@ -493,18 +543,61 @@
 		min-block-size: 100%;
 		padding-block-end: 3rem;
 	}
-	.ct-page__head {
+	.ct-top {
 		display: flex;
-		align-items: baseline;
-		gap: 1rem;
-		padding: 1.25rem 1.25rem 0;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1.25rem;
+		padding: 0.75rem 1.25rem;
+	}
+	.ct-top__end {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		/* The far end, away from everything else in the bar. */
+		margin-inline-start: auto;
 	}
 	h1 {
 		font-family: 'IM Fell Great Primer SC', Georgia, serif;
 		font-weight: 400;
-		font-size: 1.5rem;
+		font-size: 1.35rem;
 		margin: 0;
 		color: inherit;
+	}
+	/*
+	 * Wide: the bar holds the top of the screen, ruled off from the table
+	 * below, and the page gives the table the whole height under it.
+	 *
+	 * Narrow: the bar scrolls away with the page until only its last line is
+	 * left, and that line is the guide (RoundStatus puts it last). A whole bar
+	 * pinned to a phone would take a third of the screen; the line that says
+	 * whose turn it is, and the GM's button to move on, is the part that was
+	 * off the screen most of the time in a Challenge some 2,700px tall. Both
+	 * heights are measured, and until they are the bar is not pinned at all.
+	 */
+	@media (min-width: 62rem) {
+		.ct-page {
+			padding-block-end: 0;
+		}
+		.ct-top {
+			position: sticky;
+			inset-block-start: 0;
+			z-index: 4;
+			background: var(--ct-table-low);
+			border-block-end: 1px solid var(--ct-rule-strong);
+			min-block-size: 3.75rem;
+		}
+	}
+	@media (max-width: 61.99rem) {
+		.ct-top {
+			padding: 1rem 1.25rem 0.5rem;
+		}
+		.ct-top--guided {
+			position: sticky;
+			inset-block-start: calc(var(--guide-h, 0px) + 1rem - var(--ct-top-h, 200vh));
+			z-index: 2;
+			background: var(--ct-table);
+		}
 	}
 	.ct-page__watching,
 	.waiting {
@@ -587,18 +680,25 @@
 	}
 	.modes {
 		display: flex;
-		gap: 0.4rem;
-		padding: 0 1.25rem;
-		/* 1.4.10: without this the reset button's `margin-inline-start: auto`
-		   pushed the row 23px past a 320px viewport, which is a horizontal
-		   scrollbar on the narrowest phone the criterion asks about. */
-		flex-wrap: wrap;
+		gap: 0;
 	}
 	.modes button {
 		font-family: 'IM Fell Great Primer SC', Georgia, serif;
 	}
-	.modes__reset {
-		margin-inline-start: auto;
+	/* Two halves of one switch: the mode you are in is the filled half. */
+	.modes button:first-child {
+		border-start-end-radius: 0;
+		border-end-end-radius: 0;
+	}
+	.modes button:last-child {
+		border-start-start-radius: 0;
+		border-end-start-radius: 0;
+		margin-inline-start: -1px;
+	}
+	.modes button[aria-pressed='true'] {
+		background: var(--ct-mark);
+		color: var(--ct-table);
+		border-color: var(--ct-mark);
 	}
 	.modes__state {
 		font-family: 'IM Fell Great Primer SC', Georgia, serif;
