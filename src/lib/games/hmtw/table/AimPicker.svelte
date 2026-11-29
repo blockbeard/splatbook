@@ -75,6 +75,13 @@
 		inline-size: 1.1rem;
 		block-size: 1.1rem;
 	}
+	/* A mouse does not need a finger's row height, and the menu this sits in
+	   has little to spare. */
+	@media (min-width: 62rem) and (hover: hover) and (pointer: fine) {
+		.aim label {
+			min-block-size: 2rem;
+		}
+	}
 	.aim__none {
 		align-self: center;
 		color: var(--ct-quiet);

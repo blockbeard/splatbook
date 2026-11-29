@@ -97,8 +97,16 @@
 		background: var(--ct-table-low);
 		border-block-start: 1px solid var(--ct-rule-strong);
 		padding: 1rem;
-		/* Over the pinned guide line (z-index 2 in ChallengeMode). */
+		/* Over the pinned guide line (z-index 2). */
 		z-index: 3;
+	}
+	/* Above the docked hand, not over it: a card picked up here is as likely
+	   to be going into the hand as anywhere. */
+	@media (min-width: 62rem) {
+		.pane {
+			inset-block-end: var(--ct-dock-h, 0px);
+			max-block-size: min(60vh, calc(100dvh - var(--ct-top-h, 0px) - var(--ct-dock-h, 0px)));
+		}
 	}
 	.pane__head {
 		display: flex;

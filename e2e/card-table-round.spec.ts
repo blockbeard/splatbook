@@ -258,8 +258,10 @@ test('a whole round, a GM and three players, one step at a time', async ({ brows
 				// and Out of turn still offers a whole play for the groups (Card
 				// Table Test 3, note 9): its own action picker and the button.
 				outChecked = true;
-				const out = gm.locator('.move__out');
-				await out.locator('summary').click();
+				const out = gm.locator('.move');
+				const outOfTurn = gm.getByRole('button', { name: 'Out of turn…' });
+				await outOfTurn.click();
+				await expect(gm.locator('.move__out')).toBeVisible();
 				await expect(
 					out.locator('.actions').getByRole('button', { name: 'Attack', exact: true })
 				).toBeVisible();
@@ -281,7 +283,8 @@ test('a whole round, a GM and three players, one step at a time', async ({ brows
 					)
 					.toBe(discards + 1);
 				expect((await projectionFor(gmContext, token)).state.round.step).toBe('turn');
-				await out.locator('summary').click();
+				await outOfTurn.click();
+				await expect(gm.locator('.move__out')).toHaveCount(0);
 			}
 			const bystanders = players.filter((p) => !view.upNow.includes(p.seat));
 			if (!counselled && bystanders.length >= 2) {
@@ -289,8 +292,9 @@ test('a whole round, a GM and three players, one step at a time', async ({ brows
 				// with advice, and only the receiver is told which card it was.
 				counselled = true;
 				const [giver, receiver] = bystanders;
-				const out = giver.page.locator('.move__out');
-				await out.locator('summary').click();
+				const out = giver.page.locator('.move');
+				const outOfTurn = giver.page.getByRole('button', { name: 'Out of turn…' });
+				await outOfTurn.click();
 				await giver.page.locator('.hand button').first().click();
 				await out.getByLabel('A talent, or something else').fill('Counsel');
 				await out.getByRole('radio', { name: 'Hand it to someone (Counsel)' }).check();
@@ -307,7 +311,7 @@ test('a whole round, a GM and three players, one step at a time', async ({ brows
 				expect(Object.keys((await projectionFor(giver.context, token)).state as object)).toContain(
 					'counsel'
 				);
-				await out.locator('summary').click();
+				await outOfTurn.click();
 			}
 			await page.locator('.hand button').first().click();
 			if (!readied && page !== gm) {

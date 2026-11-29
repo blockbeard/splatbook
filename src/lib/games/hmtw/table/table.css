@@ -119,6 +119,28 @@ html.dark .ct {
 	color: var(--ct-card);
 }
 
+/*
+ * The table takes the whole window. The reference's wide-screen rule caps
+ * `main` at its own four columns (theme.css), and that cap reached this page
+ * too: at 1400px and up the table stopped at 74rem with a white band beside it.
+ */
+html[data-game='hmtw'] main:has(> .ct-page) {
+	max-width: none;
+}
+
+/*
+ * A laptop with a mouse: controls a little shorter, so more of the fight fits
+ * between the bar and the hand. The 44px floor is for fingers, and anything
+ * with a touch screen or a narrow one keeps it.
+ */
+@media (min-width: 62rem) and (hover: hover) and (pointer: fine) {
+	[data-game='hmtw'] .ct .ct-btn,
+	[data-game='hmtw'] .ct .ct-field {
+		min-block-size: 2.25rem;
+		padding-block: 0.2rem;
+	}
+}
+
 /* ---- Zone furniture ------------------------------------------------------ */
 
 [data-game='hmtw'] .ct-zone-label {
@@ -259,6 +281,46 @@ html.dark .ct {
 [data-game='hmtw'] .ct-seat__hand {
 	font-size: var(--ct-step-label);
 	color: var(--ct-quiet);
+}
+
+[data-game='hmtw'] .ct-seat__name--mine {
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+/* ---- Somebody's mark ------------------------------------------------------- */
+
+/*
+ * Two letters in a ring, made from the name (see monogram.ts). A ring and not
+ * a filled disc for everyone, so that the one filled mark on the table is
+ * yours: the same stamp the primary button uses.
+ */
+[data-game='hmtw'] .ct-avatar {
+	flex: none;
+	align-self: center;
+	display: inline-grid;
+	place-items: center;
+	inline-size: 1.75rem;
+	block-size: 1.75rem;
+	border: 1px solid var(--ct-rule-strong);
+	border-radius: 50%;
+	font-family: 'IM Fell Great Primer SC', 'IM Fell English SC', Georgia, serif;
+	font-size: 0.7rem;
+	line-height: 1;
+	letter-spacing: 0;
+	color: var(--ct-mark);
+}
+
+[data-game='hmtw'] .ct-avatar--mine {
+	background: var(--ct-mark);
+	border-color: var(--ct-mark);
+	color: var(--ct-table);
+}
+
+[data-game='hmtw'] .ct-avatar--small {
+	inline-size: 1.35rem;
+	block-size: 1.35rem;
+	font-size: 0.56rem;
 }
 
 /* ---- The card ------------------------------------------------------------ */

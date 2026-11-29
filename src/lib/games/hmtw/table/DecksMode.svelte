@@ -153,6 +153,7 @@
 			</div>
 		{/if}
 
+		<h2 class="ct-zone-label decks__heading">Decks</h2>
 		<div class="decks__piles">
 			<!-- Named for whose pile it is, matching the deck above it and the same
 			     four piles in a Challenge. They read "Minor arcana discard" and
@@ -166,10 +167,22 @@
 						zone={zone(`deck:${deck}`)}
 						label={deckLabel}
 						{faces}
+						compact
 						selected={selectedPick}
 						droppable={selectedPick !== null}
 						onSelect={select}
 						onDrop={drop}
+					/>
+					<Pile
+						zone={zone(`discard:${deck}`)}
+						label={discardLabel}
+						{faces}
+						compact
+						selected={selectedPick}
+						droppable={selectedPick !== null}
+						onSelect={select}
+						onDrop={drop}
+						onOpen={(id) => openPileFrom(id)}
 					/>
 					<button
 						type="button"
@@ -188,16 +201,6 @@
 					>
 						Turn one over
 					</button>
-					<Pile
-						zone={zone(`discard:${deck}`)}
-						label={discardLabel}
-						{faces}
-						selected={selectedPick}
-						droppable={selectedPick !== null}
-						onSelect={select}
-						onDrop={drop}
-						onOpen={(id) => openPileFrom(id)}
-					/>
 					{#if isGm}
 						<button
 							type="button"
@@ -229,39 +232,72 @@
 
 <style>
 	.decks {
-		display: flex;
-		gap: 2rem;
-		align-items: flex-start;
-		flex-wrap: wrap;
+		display: grid;
+		gap: 1.5rem;
 		padding: 1.25rem;
 	}
 	.decks__table {
-		flex: 1 1 22rem;
+		display: grid;
+		gap: 1rem;
+		align-content: start;
+		min-inline-size: 0;
 	}
-	.decks__fate {
-		margin-block-end: 1.25rem;
+	.decks__heading {
+		margin: 0;
+		font-size: var(--ct-step-body);
+		color: var(--ct-mark);
 	}
 	.decks__piles {
-		display: flex;
-		gap: 2.5rem;
-		flex-wrap: wrap;
+		display: grid;
+		gap: 1rem;
 	}
+	/* A deck beside its discard, and under each the one thing you do to it. */
 	.decks__pair {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.5rem;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.4rem 0.5rem;
+		align-items: start;
+	}
+	.decks__shuffle {
+		grid-column: 2;
 	}
 
 	.prompt {
 		border: 1px solid var(--ct-rule-strong);
 		border-radius: 4px;
 		padding: 0.6rem 0.8rem;
-		margin: 0 0 1.25rem;
+		margin: 0;
 		color: var(--ct-mark);
 		display: flex;
 		gap: 0.75rem;
 		align-items: center;
 		flex-wrap: wrap;
+	}
+
+	/*
+	 * Wide: the same two parts as a Challenge, in the same places. The seats
+	 * are the table; the decks are the panel beside it, pinned under the bar.
+	 */
+	@media (min-width: 62rem) {
+		.decks {
+			grid-template-columns: minmax(0, 1fr) 19.5rem;
+			gap: 0;
+			padding: 0;
+			align-items: start;
+			min-block-size: calc(100dvh - var(--ct-top-h, 0px));
+		}
+		.decks > :global(.rail) {
+			align-self: stretch;
+			padding: 1rem 1.25rem 1.5rem;
+			border-inline-end: 1px solid var(--ct-rule-strong);
+		}
+		.decks__table {
+			position: sticky;
+			inset-block-start: var(--ct-top-h, 0px);
+			max-block-size: calc(100dvh - var(--ct-top-h, 0px));
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			padding: 1rem 1.25rem 1.5rem 1rem;
+		}
 	}
 </style>

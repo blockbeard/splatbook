@@ -41,6 +41,14 @@
 	} = $props();
 
 	let addMore = $state(1);
+	/**
+	 * A small group is open to begin with: four creatures fit across the
+	 * enemies' line, and their Health is what the table is watching. A horde
+	 * starts folded, as it always has. After that it is whoever is looking's to
+	 * open and shut.
+	 */
+	// svelte-ignore state_referenced_locally
+	let unfolded = $state(group.creatures.length <= 4);
 
 	const disabled = $derived(!canAct || busy);
 	const label = (id: string) => creatureLabel(table.opponents, id) ?? group.name;
@@ -224,7 +232,7 @@
 	</ul>
 	{@render groupControls()}
 {:else}
-	<details class="crs__fold">
+	<details class="crs__fold" bind:open={unfolded}>
 		<summary>
 			<span>{group.count} of {group.creatures.length} up</span>
 			{#if table.scene.zones.length > 0 && whereSummary}<span class="crs__where"
@@ -246,7 +254,10 @@
 		margin: 0.5rem 0 0;
 		padding: 0;
 		display: grid;
-		gap: 0.6rem;
+		/* Across, then down: a group of three is one line, not a column. */
+		grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+		gap: 0.6rem 1.25rem;
+		align-items: start;
 	}
 	.crs--one {
 		margin: 0 0 0.5rem;

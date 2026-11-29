@@ -17,6 +17,7 @@
 		label,
 		faces,
 		selected = null,
+		compact = false,
 		droppable = false,
 		onSelect,
 		onDrop,
@@ -26,6 +27,12 @@
 		label: string;
 		faces: FaceIndex;
 		selected?: Pick | null;
+		/**
+		 * Card on the left, its name and count beside it: for a panel a few
+		 * cards wide, where four piles stacked label-over-card would be a column
+		 * as tall as the screen.
+		 */
+		compact?: boolean;
 		droppable?: boolean;
 		onSelect?: (pick: Pick) => void;
 		onDrop?: (zoneId: string) => void;
@@ -39,8 +46,13 @@
 	const isSelected = $derived(selected?.zone === zone.id && selected?.card === undefined);
 </script>
 
-<div class="pile" class:ct-drop={droppable} class:pile--empty={zone.count === 0}>
-	<p class="ct-zone-label">{label}</p>
+<div
+	class="pile"
+	class:pile--compact={compact}
+	class:ct-drop={droppable}
+	class:pile--empty={zone.count === 0}
+>
+	<p class="ct-zone-label pile__label">{label}</p>
 
 	{#if zone.count === 0}
 		<button
@@ -60,7 +72,7 @@
 	{/if}
 
 	<p class="pile__count">
-		{zone.count}
+		<span class="pile__n">{zone.count}</span>
 		{#if onOpen && zone.count > 0}
 			<button type="button" class="pile__open" onclick={() => onOpen(zone.id)}>look through</button>
 		{/if}
@@ -92,6 +104,52 @@
 		display: flex;
 		gap: 0.5rem;
 		align-items: baseline;
+	}
+	.pile__label {
+		margin: 0;
+	}
+	/* Compact: the card in the first column, spanning; its words in the second. */
+	.pile--compact {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-rows: auto 1fr;
+		column-gap: 0.5rem;
+		row-gap: 0.1rem;
+		align-items: start;
+		padding: 0.25rem;
+	}
+	.pile--compact > :global(.ct-card-slot),
+	.pile--compact > .pile__empty {
+		grid-column: 1;
+		grid-row: 1 / -1;
+	}
+	/* The whole card, drawn smaller: it is here to say what is on top and to
+	   be clicked, not to be read across a table. */
+	.pile--compact > :global(.ct-card-slot),
+	.pile--compact > .pile__empty {
+		zoom: 0.72;
+	}
+	.pile--compact .pile__label {
+		grid-column: 2;
+		grid-row: 1;
+		align-self: end;
+		padding-block-start: 0.6rem;
+	}
+	.pile--compact .pile__count {
+		grid-column: 2;
+		grid-row: 2;
+		flex-direction: column;
+		gap: 0.1rem;
+		align-items: flex-start;
+	}
+	.pile--compact .pile__n {
+		font-size: 1.25rem;
+		color: var(--ct-mark);
+		line-height: 1.1;
+	}
+	.pile--compact .pile__open {
+		min-block-size: 1.75rem;
+		white-space: nowrap;
 	}
 	.pile__open {
 		background: none;

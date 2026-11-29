@@ -202,8 +202,11 @@ test('the table meets WCAG 2.1 AA in every state, in both rooms', async ({ brows
 		player.getByRole('radio', { name: 'Discard it (a miscellaneous action)' })
 	).toBeChecked();
 	failures.push(...(await scan(player, 'talents by path')));
-	// Remembered on this device.
+	// Remembered on this device. The menu is shut after a reload, with no card
+	// picked up, and "See the actions" opens it to read.
 	await player.reload();
+	await player.getByRole('button', { name: 'See the actions' }).click({ timeout: 15_000 });
+	failures.push(...(await scan(player, 'the actions, opened to read')));
 	await expect(player.getByLabel('Show talents for')).toHaveValue('swords', { timeout: 15_000 });
 	await player.getByLabel('Show talents for').selectOption('');
 	await player.locator('.hand button').first().click();
@@ -239,7 +242,8 @@ test('the table meets WCAG 2.1 AA in every state, in both rooms', async ({ brows
 	await gm.getByLabel('Health', { exact: true }).fill('4');
 	await gm.getByLabel('Defense', { exact: true }).fill('2');
 	await gm.locator('.add-enemy').getByRole('button', { name: 'Add' }).click();
-	await gm.getByText('3 of 3 up').click();
+	// A group this small is open already; a horde starts folded.
+	await expect(gm.getByText('3 of 3 up')).toBeVisible();
 	await gm
 		.locator('.cr', { hasText: 'Zombie B' })
 		.getByRole('button', { name: 'Down', exact: true })
@@ -247,7 +251,6 @@ test('the table meets WCAG 2.1 AA in every state, in both rooms', async ({ brows
 	await expect(gm.getByText('2 of 3 up')).toBeVisible({ timeout: 15_000 });
 	failures.push(...(await scan(gm, 'scene and creatures, GM')));
 	await expect(player.getByText('2 of 3 up')).toBeVisible({ timeout: 15_000 });
-	await player.getByText('2 of 3 up').click();
 	failures.push(...(await scan(player, 'scene and creatures, player')));
 
 	expect(failures, `\n${failures.join('\n')}\n`).toEqual([]);

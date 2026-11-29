@@ -32,7 +32,7 @@
 		type Talent,
 		type TalentsByPath
 	} from './talent';
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 
 	let {
 		catalogue,
@@ -45,7 +45,8 @@
 		hows = [],
 		moment = 'turn',
 		how = $bindable(),
-		talents = {}
+		talents = {},
+		aside
 	}: {
 		catalogue: ActionCatalogue;
 		faces: FaceIndex;
@@ -63,6 +64,12 @@
 		how?: How;
 		/** Chapter 5's talents by path, from the pack. */
 		talents?: TalentsByPath;
+		/**
+		 * What goes with the rule in the column beside the menu: whom the play is
+		 * aimed at, and whatever else the step needs. The caller's, since only the
+		 * caller knows what step it is.
+		 */
+		aside?: Snippet;
 	} = $props();
 
 	/*
@@ -102,11 +109,20 @@
 	const groups = $derived([
 		...Object.entries(catalogue.bySuit).map(([suit, actions]) => ({
 			name: suit.charAt(0).toUpperCase() + suit.slice(1),
+			glyph: glyphOf(suit),
+			suit: true,
 			actions
 		})),
-		{ name: 'Any suit', actions: catalogue.anySuit },
-		...(asGm ? [{ name: 'The GM’s', actions: catalogue.gmOnly }] : [])
+		{ name: 'Any suit', glyph: undefined, suit: false, actions: catalogue.anySuit },
+		...(asGm
+			? [{ name: 'The GM’s', glyph: undefined, suit: false, actions: catalogue.gmOnly }]
+			: [])
 	]);
+
+	/** The suit's own mark, off any card of that suit: the same one the hand shows. */
+	function glyphOf(suit: string): string | undefined {
+		return Object.values(faces).find((face) => face.suit === suit)?.glyph;
+	}
 
 	const held = $derived<CardFace | null>(heldCard ? (faces[heldCard] ?? null) : null);
 
@@ -127,23 +143,27 @@
 </script>
 
 <div class="actions">
-	<p class="ct-zone-label">
-		{#if held}
-			<!-- Majors are named "The Magician"; minors "Ace of Cups". Prefixing
-			     "the" unconditionally gave "the The Magician". -->
-			What {held.name.startsWith('The ') ? '' : 'the '}{held.name} pays for
-		{:else}
-			Actions
+	<div class="actions__head">
+		<p class="ct-zone-label actions__title">
+			{#if held}
+				<!-- Majors are named "The Magician"; minors "Ace of Cups". Prefixing
+				     "the" unconditionally gave "the The Magician". -->
+				What {held.name.startsWith('The ') ? '' : 'the '}{held.name} pays for
+			{:else}
+				Actions
+			{/if}
+		</p>
+		{#if onTurn}
+			<p class="actions__turn">On your turn, any card pays for any action.</p>
 		{/if}
-	</p>
-
-	{#if onTurn}
-		<p class="actions__turn">On your turn, any card pays for any action.</p>
-	{/if}
+	</div>
 	<ul class="actions__groups">
 		{#each groups as group (group.name)}
-			<li class="actions__group">
-				<span class="actions__suit">{group.name}</span>
+			<li class="actions__group" class:actions__group--suit={group.suit}>
+				<span class="actions__suit"
+					>{#if group.glyph}<span class="ct-glyph" style="--ct-glyph: url({group.glyph})"
+						></span>{/if}{group.name}</span
+				>
 				<ul>
 					{#each group.actions as action (action.id)}
 						<li>
@@ -172,7 +192,7 @@
 			</li>
 		{/each}
 		{#if Object.keys(talents).length > 0}
-			<li class="actions__group">
+			<li class="actions__group actions__group--talents">
 				<label class="actions__path">
 					Show talents for
 					<select class="ct-field" value={path} onchange={(e) => choosePath(e.currentTarget.value)}>
@@ -233,40 +253,99 @@
 		</li>
 	</ul>
 
-	<p class="actions__rule" aria-hidden="true">
-		{#if explained?.summary}
-			<span class="actions__rule-name">{explained.name}.</span>
-			{explained.summary}
-		{:else}
-			<span class="actions__rule-hint">Point at an action, or choose one, to see what it does.</span
+	<div class="actions__aside">
+		<p class="actions__rule" aria-hidden="true">
+			{#if explained?.summary}
+				<span class="actions__rule-name">{explained.name}.</span>
+				{explained.summary}
+			{:else}
+				<span class="actions__rule-hint"
+					>Point at an action, or choose one, to see what it does.</span
+				>
+			{/if}
+		</p>
+		{#if explainedRule}
+			<!-- Outside the aria-hidden line: the link is a control and must stay
+		     reachable. A new tab, so the table keeps its place mid-fight. -->
+			<a
+				class="actions__link"
+				href={resolve('/[game=game]/reference/[section]', { game: 'hmtw', section: explainedRule })}
+				target="_blank"
+				rel="noopener"
+				>Read the rule: {explainedName}<span class="sr-only"> (opens in a new tab)</span></a
 			>
 		{/if}
-	</p>
-	{#if explainedRule}
-		<!-- Outside the aria-hidden line: the link is a control and must stay
-		     reachable. A new tab, so the table keeps its place mid-fight. -->
-		<a
-			class="actions__link"
-			href={resolve('/[game=game]/reference/[section]', { game: 'hmtw', section: explainedRule })}
-			target="_blank"
-			rel="noopener"
-			>Read the rule: {explainedName}<span class="sr-only"> (opens in a new tab)</span></a
-		>
-	{/if}
 
-	{#if catalogue.free.length > 0}
-		<p class="actions__free">
-			No card needed: {catalogue.free
-				.map((a) => a.name)
-				.join(', ')
-				.toLowerCase()}.
-		</p>
-	{/if}
+		{@render aside?.()}
+
+		{#if catalogue.free.length > 0}
+			<p class="actions__free">
+				No card needed: {catalogue.free
+					.map((a) => a.name)
+					.join(', ')
+					.toLowerCase()}.
+			</p>
+		{/if}
+	</div>
 </div>
 
 <style>
 	.actions {
 		min-inline-size: 12rem;
+		display: grid;
+		gap: 0.5rem 2rem;
+	}
+	.actions__head {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.2rem 1rem;
+		align-items: baseline;
+	}
+	.actions__title {
+		margin: 0;
+		/* The question being answered, so it is in the ink and not the quiet. */
+		color: var(--ct-mark);
+		font-size: var(--ct-step-body);
+	}
+	.actions__aside {
+		display: grid;
+		gap: 0.5rem;
+		align-content: start;
+		min-inline-size: 0;
+	}
+	/*
+	 * Wide: the menu on the left, and beside it what the chosen action does and
+	 * whom it is aimed at. One glance takes in the question and its answer, and
+	 * the menu is a block of four suit columns rather than a list to scroll.
+	 */
+	@media (min-width: 62rem) {
+		.actions {
+			grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
+			grid-template-rows: auto 1fr;
+		}
+		.actions__head {
+			grid-column: 1 / -1;
+			/* Clear of the button that closes the menu, which sits in this row's
+			   far corner. */
+			min-block-size: 2.25rem;
+			padding-inline-end: 12rem;
+			align-items: center;
+		}
+		.actions__groups {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			align-content: start;
+		}
+		.actions__group:not(.actions__group--suit),
+		.actions__talent {
+			grid-column: 1 / -1;
+		}
+		.actions__group--talents,
+		.actions__talent {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.4rem 1rem;
+			align-items: center;
+		}
 	}
 	ul {
 		list-style: none;
@@ -283,6 +362,7 @@
 	.actions__group {
 		display: grid;
 		gap: 0.15rem;
+		align-content: start;
 	}
 	.actions__group ul {
 		margin: 0;
@@ -291,10 +371,14 @@
 		font-family: 'IM Fell Great Primer SC', Georgia, serif;
 		font-size: 0.8rem;
 		color: var(--ct-quiet);
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
 	}
 	.actions__turn {
-		margin: 0.35rem 0 0;
+		margin: 0;
 		font-size: 0.85rem;
+		color: var(--ct-quiet);
 	}
 	/* The quiet tier, twenty-three times: this is a reference you read, not a
 	   panel you drive, and its weight comes off through ink and type rather than
@@ -374,7 +458,7 @@
 	 * under the cursor — the reflow phase 29 already had to take out once.
 	 */
 	.actions__rule {
-		margin: 0.6rem 0 0;
+		margin: 0;
 		max-inline-size: 40rem;
 		min-block-size: 3.2em;
 		font-family: 'IM Fell English', Georgia, serif;
@@ -398,7 +482,7 @@
 		text-decoration: underline;
 	}
 	.actions__free {
-		margin: 0.5rem 0 0;
+		margin: 0;
 		font-size: 0.78rem;
 		color: var(--ct-quiet);
 	}

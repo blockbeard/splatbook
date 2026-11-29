@@ -27,6 +27,7 @@
 	import type { FaceIndex } from './faces';
 	import type { ProjectedTable } from '$lib/card-table/client-types';
 	import type { Pick } from '$lib/card-table/selection';
+	import type { Snippet } from 'svelte';
 	import { creatureLabel } from '../engine/creatures';
 	import {
 		howButton,
@@ -54,7 +55,9 @@
 		collecting = $bindable(),
 		onCommand,
 		onDone,
-		onPick
+		onPick,
+		wide = false,
+		hand: handArea
 	}: {
 		table: ProjectedTable;
 		seats: readonly { id: string; name: string; status: string; isGm: boolean }[];
@@ -82,6 +85,14 @@
 		onDone: () => void;
 		/** Pick a card up from your hand, as a click on it would. */
 		onPick?: (pick: Pick) => void;
+		/**
+		 * Whether the hand is docked at the foot of a wide screen. There the
+		 * button that sends the card sits beside the hand; on a narrow one it
+		 * goes in a bar pinned to the bottom, since the hand scrolls away.
+		 */
+		wide?: boolean;
+		/** The hand itself, drawn by the parent, which owns it. */
+		hand: Snippet;
 	} = $props();
 
 	const step = $derived(table.round.step);
@@ -255,8 +266,42 @@
 		if (moment !== lastMoment || !hows.includes(how)) how = hows[0];
 		lastMoment = moment;
 	});
+	/**
+	 * The actions, open to read with no card picked and whether or not it is
+	 * your turn (Chris, 28 November 2026: "show the move list without clicking a
+	 * card so players can use it as a reference to think about their options").
+	 * This viewer's alone, like the deal panel.
+	 */
+	let refOpen = $state(false);
+	/** Out of turn is offered mid-round, and its picker shows only while it is. */
+	const outShown = $derived(midRound && outOpen);
+	/**
+	 * Whether the menu of actions is up: a card of yours is picked on your turn
+	 * or minor action, or you opened it to read, or you are playing out of turn.
+	 */
+	const trayOpen = $derived((!!card && picking) || refOpen || outShown);
+	/** Whom the play is aimed at, as the played card will say it. */
+	const aimWords = $derived.by(() => {
+		const names = aimTargets.map(nameOf).join(', ');
+		const zone = table.scene.zones.find((z) => z.id === aimZone)?.name;
+		if (zone) return ` → everyone in ${zone}${names ? `: ${names}` : ''}`;
+		return names ? ` → ${names}` : '';
+	});
+
+	function closeTray() {
+		refOpen = false;
+		outOpen = false;
+		if (card) done();
+		else if (!picking) {
+			// Read and put away: an action chosen while only looking should not
+			// still be chosen when your turn comes.
+			chosen = null;
+			custom = '';
+		}
+	}
+
 	/** The bar by the hand: a card picked, and a play for it to send. */
-	const barShown = $derived(!!card && (needInitiative.length > 0 || picking));
+	const barShown = $derived(!wide && !!card && (needInitiative.length > 0 || picking));
 	const cardName = $derived(card?.card ? (faces[card.card]?.name ?? 'Your card') : '');
 	let barHeight = $state(0);
 
@@ -445,239 +490,266 @@
 	{/if}
 {/snippet}
 
-<section class="move" aria-labelledby="move-heading">
-	<h2 id="move-heading" class="ct-zone-label">Your move</h2>
+<section class="move" class:move--wide={wide} aria-labelledby="move-heading">
+	{#if trayOpen}
+		<!--
+			The menu, above the hand it belongs to. It opens when a card is picked
+			and closes when the card is put down, so the fight is not under a
+			permanent wall of buttons; "See the actions" opens it at any other time.
+		-->
+		<div class="move__tray">
+			<button type="button" class="ct-btn ct-btn--quiet move__close" onclick={closeTray}
+				>{card ? 'Put the card down' : 'Close the list'}</button
+			>
+			<Actions
+				{catalogue}
+				{faces}
+				heldCard={card?.card ?? null}
+				bind:chosen
+				bind:custom
+				asGm={isGmSeat}
+				onTurn={!minorNow}
+				{hows}
+				{moment}
+				bind:how
+				{talents}
+			>
+				{#snippet aside()}
+					{#if outShown}
+						<!-- Always here mid-round, for the GM's groups as for a player (Card
+						     Table Test 3, note 9). Ahead of the targets, so pressing "Out of
+						     turn" visibly does something. -->
+						<div class="move__out">
+							<p class="ct-zone-label">Out of turn: the Fool, or an interrupt</p>
+							<p class="move__how">
+								{#if foolHeld}
+									The Fool is picked up. Now pick its partner from your hand, choose the action, and
+									play it out of turn.
+								{:else}
+									Played before the acting turn, on anybody's turn. The Fool goes with another card:
+									pick the Fool, add its partner, choose the action.
+								{/if}
+							</p>
+						</div>
+					{/if}
+					{#if picking && minorNow}
+						<p class="move__how">
+							Any minor action{actingNow !== mySeatId ? ` for ${nameOf(actingNow)}` : ''}? Choose it
+							and a card — the suit must match, except for the GM — or pass. It stays face down
+							until everyone has answered.
+						</p>
+					{/if}
+					{#if picking || outShown}
+						<!-- A minor Attack is aimed at somebody as much as a turn's is
+						     (second live test): their initiative turns over when the minor
+						     actions do. -->
+						<AimPicker
+							people={targets}
+							zones={table.scene.zones}
+							bind:targets={aimTargets}
+							bind:inZone={aimZone}
+						/>
+						{@render giveFields()}
+					{/if}
+					{#if collecting}
+						<p class="move__how">
+							Now pick the other card from your hand; pick it again to leave it out. The first card
+							stays chosen.
+						</p>
+					{/if}
+				{/snippet}
+			</Actions>
+		</div>
+	{/if}
 
-	{#if needInitiative.length > 0}
-		<p class="move__how">Pick a card from your hand for initiative, then:</p>
-		{#if !barShown}
-			<div class="move__buttons">{@render primary()}</div>
-		{/if}
-	{:else if upMine.length > 0 || minorMine.length > 0}
-		{@const minor = minorMine.length > 0 && upMine.length === 0}
-		{@const choices = minor ? minorMine : upMine}
-		{#if choices.length > 1}
-			<label class="move__acting">
-				Acting:
-				<select class="ct-field" bind:value={acting}>
-					{#each choices as h (h)}<option value={h}>{nameOf(h)}</option>{/each}
-				</select>
-			</label>
-		{/if}
-		<p class="move__how">
-			{#if minor}
-				Any minor action{actingNow !== mySeatId ? ` for ${nameOf(actingNow)}` : ''}? Choose it and a
-				card — the suit must match, except for the GM — or pass. It stays face down until everyone
-				has answered.
-			{:else}
-				Your turn{actingNow !== mySeatId ? ` for ${nameOf(actingNow)}` : ''}: choose an action and a
-				card, then play it — or skip.
+	<div class="move__row">
+		<div class="move__hand">{@render handArea()}</div>
+
+		<div class="move__side">
+			<h2 id="move-heading" class="ct-zone-label">Your move</h2>
+
+			{#if card && (needInitiative.length > 0 || picking || outShown)}
+				<!-- What is about to be sent, read back before the button that sends it. -->
+				<p class="move__what" class:move__what--bar={barShown}>
+					<strong>{cardName}</strong>{needInitiative.length > 0
+						? ' — initiative'
+						: label
+							? ` — ${label}${aimWords}`
+							: ' — choose an action'}{extras.length > 0 ? `, with ${extras.length} more` : ''}
+				</p>
+			{:else if needInitiative.length > 0}
+				<p class="move__how">Pick a card from your hand for initiative, then:</p>
+			{:else if picking && !minorNow}
+				<p class="move__how">
+					Your turn{actingNow !== mySeatId ? ` for ${nameOf(actingNow)}` : ''}: choose an action and
+					a card, then play it — or skip.
+				</p>
+			{:else if picking && !trayOpen}
+				<p class="move__how">
+					Any minor action{actingNow !== mySeatId ? ` for ${nameOf(actingNow)}` : ''}? Choose it and
+					a card — the suit must match, except for the GM — or pass. It stays face down until
+					everyone has answered.
+				</p>
+			{:else if !picking && (step === 'turn' || step === 'minor')}
+				<p class="move__how">Nothing for you to do just now.</p>
 			{/if}
-		</p>
-		<Actions
-			{catalogue}
-			{faces}
-			heldCard={card?.card ?? null}
-			bind:chosen
-			bind:custom
-			asGm={isGmSeat}
-			onTurn={!minor}
-			{hows}
-			{moment}
-			bind:how
-			{talents}
-		/>
-		<!-- A minor Attack is aimed at somebody as much as a turn's is (second live
-		     test): their initiative turns over when the minor actions do. -->
-		<AimPicker
-			people={targets}
-			zones={table.scene.zones}
-			bind:targets={aimTargets}
-			bind:inZone={aimZone}
-		/>
-		{@render giveFields()}
-		{#if card && extras.length > 0}
-			<p class="move__extras">With {extras.length} more card{extras.length === 1 ? '' : 's'}.</p>
-		{/if}
-		<div class="move__buttons">
-			{#if minor}
-				<!-- The book readies Riposte, Dodge, Aid Another and Vigilance and keeps
-				     them; anything else put down as a minor action is turned over with the
-				     rest. So "Ready it" leads for those four and is not offered for an
-				     Attack: in the second live test a Riposte was put down and turned over
-				     instead of being kept. An action typed in gets both. -->
-				{#if !barShown}{@render primary()}{/if}
-				<button
-					type="button"
-					class="ct-btn"
-					disabled={busy}
-					onclick={() => send({ type: 'pass-minor', holders: [actingNow] })}>Pass</button
-				>
-				{#if minorMine.length > 1}
+
+			{#if picking}
+				{@const choices = minorNow ? minorMine : upMine}
+				{#if choices.length > 1}
+					<label class="move__acting">
+						Acting:
+						<select class="ct-field" bind:value={acting}>
+							{#each choices as h (h)}<option value={h}>{nameOf(h)}</option>{/each}
+						</select>
+					</label>
+				{/if}
+			{/if}
+
+			<div class="move__buttons move__controls">
+				{#if !trayOpen || refOpen}
+					<button
+						type="button"
+						class="ct-btn ct-btn--quiet"
+						aria-expanded={refOpen}
+						onclick={() => (refOpen ? closeTray() : (refOpen = true))}
+						>{refOpen ? 'Hide the actions' : 'See the actions'}</button
+					>
+				{/if}
+				{#if midRound && myFool && !foolHeld}
+					<button
+						type="button"
+						class="ct-btn"
+						disabled={busy}
+						aria-describedby="move-fool-note"
+						onclick={playTheFool}>Play the Fool</button
+					>
+					<span hidden id="move-fool-note"
+						>An extra turn, before anyone else's: the Fool and one more card.</span
+					>
+				{/if}
+				{#if picking && minorNow}
+					<button
+						type="button"
+						class="ct-btn"
+						disabled={busy}
+						onclick={() => send({ type: 'pass-minor', holders: [actingNow] })}>Pass</button
+					>
+					{#if minorMine.length > 1}
+						<button
+							type="button"
+							class="ct-btn ct-btn--quiet"
+							disabled={busy}
+							onclick={() => send({ type: 'pass-minor', holders: minorMine })}
+							>Pass for all of them</button
+						>
+					{/if}
+				{:else if picking}
+					{#if mode !== 'play'}
+						<button
+							type="button"
+							class="ct-btn"
+							disabled={busy || !card || !label}
+							onclick={() =>
+								card &&
+								send({
+									type: 'play-turn',
+									holder: actingNow,
+									from: card,
+									action: label,
+									...aimFields(aim),
+									mode: 'play'
+								})}>Play it face up instead</button
+						>
+					{/if}
+					<button
+						type="button"
+						class="ct-btn ct-btn--quiet"
+						disabled={busy || !card}
+						aria-pressed={collecting}
+						onclick={() => (collecting = !collecting)}
+						>{collecting ? 'Done adding cards' : 'Add a card to it'}</button
+					>
+					<button
+						type="button"
+						class="ct-btn"
+						disabled={busy}
+						onclick={() => send({ type: 'skip-turn', holder: actingNow })}>Skip this turn</button
+					>
+				{/if}
+				{#if midRound}
+					<button
+						type="button"
+						class="ct-btn ct-btn--quiet"
+						class:ct-btn--on={outOpen}
+						aria-expanded={outOpen}
+						onclick={() => (outOpen = !outOpen)}>Out of turn…</button
+					>
+				{/if}
+				{#if outShown}
+					{#if upMine.length === 0}
+						<button
+							type="button"
+							class="ct-btn ct-btn--quiet"
+							disabled={busy || !card}
+							aria-pressed={collecting}
+							onclick={() => (collecting = !collecting)}
+							>{collecting ? 'Done adding cards' : 'Add a card to it'}</button
+						>
+					{/if}
+					{#each mine as h (h)}
+						<button
+							type="button"
+							class="ct-btn"
+							disabled={busy || !card || !label}
+							onclick={() =>
+								card &&
+								send(
+									talentCommand(outHow, 'other', {
+										holder: h,
+										from: card,
+										extras,
+										label,
+										aim,
+										give
+									})
+								)}>{howButton[outHow]}{h !== mySeatId ? ` for ${nameOf(h)}` : ''}</button
+						>
+					{/each}
+				{/if}
+				{#if canShow}
 					<button
 						type="button"
 						class="ct-btn ct-btn--quiet"
 						disabled={busy}
-						onclick={() => send({ type: 'pass-minor', holders: minorMine })}
-						>Pass for all of them</button
+						onclick={() => send({ type: 'show-initiative', holder: mySeatId })}
+						>Show my initiative</button
 					>
 				{/if}
-			{:else}
-				{#if !barShown}{@render primary()}{/if}
-				{#if mode !== 'play'}
+				{#each myReadied as h (h)}
 					<button
 						type="button"
-						class="ct-btn"
-						disabled={busy || !card || !label}
-						onclick={() =>
-							card &&
-							send({
-								type: 'play-turn',
-								holder: actingNow,
-								from: card,
-								action: label,
-								...aimFields(aim),
-								mode: 'play'
-							})}>Play it face up instead</button
-					>
-				{/if}
-				<button
-					type="button"
-					class="ct-btn ct-btn--quiet"
-					disabled={busy || !card}
-					aria-pressed={collecting}
-					onclick={() => (collecting = !collecting)}
-					>{collecting ? 'Done adding cards' : 'Add a card to it'}</button
-				>
-				<button
-					type="button"
-					class="ct-btn"
-					disabled={busy}
-					onclick={() => send({ type: 'skip-turn', holder: actingNow })}>Skip this turn</button
-				>
-			{/if}
-		</div>
-		{#if collecting}
-			<p class="move__how">
-				Now pick the other card from your hand; pick it again to leave it out. The first card stays
-				chosen.
-			</p>
-		{/if}
-	{:else if step === 'turn' || step === 'minor'}
-		<p class="move__how">Nothing for you to do just now.</p>
-	{/if}
-
-	{#if midRound && myFool && !foolHeld}
-		<p class="move__buttons move__fool">
-			<button type="button" class="ct-btn" disabled={busy} onclick={playTheFool}
-				>Play the Fool</button
-			>
-			<span class="move__how">An extra turn, before anyone else's: the Fool and one more card.</span
-			>
-		</p>
-	{/if}
-
-	{#if midRound}
-		<!-- Always here mid-round, for the GM's groups as for a player (Card Table
-		     Test 3, note 9): it showed for the GM during minor actions and went,
-		     because the action picker it needs only came with a turn or a minor
-		     action. When neither is yours, it brings its own. -->
-		<details class="move__out" bind:open={outOpen}>
-			<summary>Out of turn: the Fool, or an interrupt</summary>
-			<p class="move__how">
-				{#if foolHeld}
-					The Fool is picked up. Now pick its partner from your hand, choose the action, and play it
-					out of turn.
-				{:else}
-					Played before the acting turn, on anybody's turn. The Fool goes with another card: pick
-					the Fool, add its partner, choose the action.
-				{/if}
-			</p>
-			{#if !picking}
-				<Actions
-					{catalogue}
-					{faces}
-					heldCard={card?.card ?? null}
-					bind:chosen
-					bind:custom
-					asGm={isGmSeat}
-					onTurn
-					{hows}
-					{moment}
-					bind:how
-					{talents}
-				/>
-				<AimPicker
-					people={targets}
-					zones={table.scene.zones}
-					bind:targets={aimTargets}
-					bind:inZone={aimZone}
-				/>
-				{@render giveFields()}
-			{/if}
-			<div class="move__buttons">
-				{#each mine as h (h)}
-					<button
-						type="button"
-						class="ct-btn"
-						disabled={busy || !card || !label}
-						onclick={() =>
-							card &&
-							send(
-								talentCommand(outHow, 'other', {
-									holder: h,
-									from: card,
-									extras,
-									label,
-									aim,
-									give
-								})
-							)}>{howButton[outHow]}{h !== mySeatId ? ` for ${nameOf(h)}` : ''}</button
+						class="ct-btn ct-btn--quiet"
+						disabled={busy}
+						onclick={() => send({ type: 'use-readied', holder: h })}
+						>Use {forWhom(h) === 'you' ? 'my' : `${nameOf(h)}'s`} readied card</button
 					>
 				{/each}
-				<button
-					type="button"
-					class="ct-btn ct-btn--quiet"
-					disabled={busy || !card}
-					aria-pressed={collecting}
-					onclick={() => (collecting = !collecting)}
-					>{collecting ? 'Done adding cards' : 'Add a card to it'}</button
-				>
+				{#each takeBackable as h (h)}
+					<button
+						type="button"
+						class="ct-btn ct-btn--quiet"
+						disabled={busy}
+						onclick={() => send({ type: 'take-back', holder: h })}
+						>Take it back{h !== mySeatId ? ` (${nameOf(h)})` : ''}</button
+					>
+				{/each}
+				{#if !barShown && (needInitiative.length > 0 || picking)}
+					{@render primary()}
+				{/if}
 			</div>
-		</details>
-	{/if}
-
-	{#if canShow || myReadied.length > 0 || takeBackable.length > 0}
-		<div class="move__buttons move__extra">
-			{#if canShow}
-				<button
-					type="button"
-					class="ct-btn ct-btn--quiet"
-					disabled={busy}
-					onclick={() => send({ type: 'show-initiative', holder: mySeatId })}
-					>Show my initiative</button
-				>
-			{/if}
-			{#each myReadied as h (h)}
-				<button
-					type="button"
-					class="ct-btn ct-btn--quiet"
-					disabled={busy}
-					onclick={() => send({ type: 'use-readied', holder: h })}
-					>Use {forWhom(h) === 'you' ? 'my' : `${nameOf(h)}'s`} readied card</button
-				>
-			{/each}
-			{#each takeBackable as h (h)}
-				<button
-					type="button"
-					class="ct-btn ct-btn--quiet"
-					disabled={busy}
-					onclick={() => send({ type: 'take-back', holder: h })}
-					>Take it back{h !== mySeatId ? ` (${nameOf(h)})` : ''}</button
-				>
-			{/each}
 		</div>
-	{/if}
+	</div>
 
 	{#if barShown}
 		<div class="move__bar" bind:offsetHeight={barHeight} role="group" aria-label="The picked card">
@@ -697,21 +769,58 @@
 
 <style>
 	.move {
-		display: grid;
-		gap: 0.5rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		min-inline-size: 0;
 	}
 	.move h2 {
 		margin: 0;
+	}
+	.move__row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem 2rem;
+		align-items: flex-end;
+	}
+	.move__hand {
+		min-inline-size: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem 1.5rem;
+		align-items: flex-end;
+	}
+	.move__side {
+		flex: 1 1 20rem;
+		min-inline-size: 0;
+		display: grid;
+		gap: 0.5rem;
 	}
 	.move__how {
 		margin: 0;
 		font-size: 0.9rem;
 		max-inline-size: 42rem;
 	}
+	/* What is about to be played: the loudest words in the dock after the cards. */
+	.move__what {
+		margin: 0;
+		font-size: 1.1rem;
+		text-wrap: balance;
+	}
+	.move__what strong,
+	.move__bar__what strong {
+		font-family: 'IM Fell Great Primer SC', Georgia, serif;
+		font-weight: 400;
+	}
+	/* The bar says it on a phone, right above the button; once is enough. */
+	.move__what--bar {
+		display: none;
+	}
 	.move__buttons {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.4rem;
+		align-items: center;
 	}
 	.move__acting,
 	.move__target {
@@ -720,10 +829,24 @@
 		gap: 0.4rem;
 		font-size: 0.9rem;
 	}
-	.move__extras {
+	.move__tray {
+		position: relative;
+		/* On a phone the menu comes after the hand, where it has always been, so
+		   picking a card never pushes the hand out from under the thumb. */
+		order: 2;
+		border-block-start: 1px solid var(--ct-rule);
+		padding-block-start: 0.75rem;
+	}
+	.move__close {
+		float: inline-end;
+		margin-inline-start: 1rem;
+	}
+	.move__out {
+		display: grid;
+		gap: 0.3rem;
+	}
+	.move__out p {
 		margin: 0;
-		font-size: 0.85rem;
-		color: var(--ct-quiet);
 	}
 	.move__bar {
 		position: fixed;
@@ -747,15 +870,67 @@
 		display: grid;
 		gap: 0.3rem;
 	}
-	.move__fool {
-		align-items: center;
-		margin: 0;
-	}
-	.move__out summary {
-		cursor: pointer;
-		min-block-size: 2.75rem;
+
+	/*
+	 * Wide: the hand is docked at the foot of the screen and this is the dock.
+	 * The menu opens upward out of it, so the hand never moves; what you are
+	 * about to play and the buttons that play it sit to the right of the cards,
+	 * with the one filled button last, in the corner the eye and the pointer
+	 * both come to rest in.
+	 */
+	.move--wide .move__tray {
+		order: 0;
+		border-block-start: 0;
+		padding-block-start: 0;
+		border-block-end: 1px solid var(--ct-rule);
+		padding-block-end: 0.75rem;
 		display: flex;
-		align-items: center;
-		font-size: 0.9rem;
+		flex-direction: column;
+		max-block-size: min(28rem, calc(100dvh - var(--ct-top-h, 4rem) - 21rem));
+		min-block-size: 9rem;
+	}
+	/* The menu scrolls inside the tray when the screen is short; the button
+	   that closes it does not scroll away with it. */
+	.move--wide .move__tray > :global(.actions) {
+		flex: 1;
+		min-block-size: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		/* Room for a focus ring at the edge of the scroller. */
+		padding: 3px;
+		margin: -3px;
+	}
+	.move--wide .move__close {
+		float: none;
+		position: absolute;
+		inset-block-start: 0;
+		inset-inline-end: 0;
+		margin: 0;
+		z-index: 1;
+		background: var(--ct-table-low);
+	}
+	.move--wide .move__row {
+		flex-wrap: nowrap;
+	}
+	.move--wide .move__hand {
+		flex: 0 1 auto;
+		max-inline-size: 62%;
+	}
+	.move--wide .move__side {
+		justify-items: end;
+		text-align: end;
+	}
+	.move--wide .move__controls {
+		justify-content: flex-end;
+	}
+	.move--wide .move__side h2 {
+		/* The dock is plainly yours; the heading stays for anyone navigating by
+		   heading and is not drawn. */
+		position: absolute;
+		inline-size: 1px;
+		block-size: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>
