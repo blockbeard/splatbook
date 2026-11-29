@@ -15,12 +15,11 @@ import { getGame } from '$lib/games';
 import {
 	expireByToken,
 	getCardTable,
-	getCardTableByToken,
+	getTableWithSeatsByToken,
 	peekTableByToken,
 	touchCardTable,
 	sweepExpiredTables
 } from '../db/card-tables';
-import { listSeats } from '../db/card-tables';
 import { seatAmong } from '../db/card-table-seats';
 import { applyCommand, eventsSince } from '../db/card-table-commands';
 /**
@@ -35,7 +34,7 @@ import { applyCommand, eventsSince } from '../db/card-table-commands';
  * repeatability is the whole point.
  */
 const cryptoRng = (): number => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
-import type { CardTableRow, CardTableSeat } from '../db/schema';
+import type { CardTableEvent, CardTableRow, CardTableSeat } from '../db/schema';
 import type { SeatClaim } from '$lib/seat-claims';
 
 /** A game that has a table, or nothing. */
@@ -98,6 +97,11 @@ export interface TableContext {
 	/** The engine state, migrated and with its seats reconciled. */
 	state: unknown;
 	stateVersion: number;
+	/**
+	 * Whether the request hash `loadTable` was given has run at this table: the
+	 * event it produced, or `null`. Absent when no hash was given.
+	 */
+	prior?: CardTableEvent | null;
 }
 
 /**
@@ -106,25 +110,31 @@ export interface TableContext {
  * Returns nothing for a token that names no table, or one that has expired —
  * expiry is a read-time judgement rather than a scheduled deletion, so the poll
  * path never writes.
+ *
+ * One trip to the database for the row and the seats together. A request that
+ * is about to run a command passes its `requestHash`, and whether that request
+ * has run before comes back in the same trip, as `prior`.
  */
 export async function loadTable(
 	db: Db,
 	fetchFn: typeof fetch,
 	token: string,
 	claim: SeatClaim | undefined,
-	userId: string | undefined
+	userId: string | undefined,
+	requestHash?: string
 ): Promise<TableContext | undefined> {
-	const row = await getCardTableByToken(db, token);
-	if (!row) return undefined;
+	const found = await getTableWithSeatsByToken(db, token, requestHash);
+	if (!found) return undefined;
+	const { row, seats, prior } = found;
 
 	const module = cardTableOf(row.gameId);
 	if (!module) return undefined;
 
-	const seats = await listSeats(db, row.id);
 	// From the seats just loaded rather than a query of its own: the viewer's
 	// seat is one of those rows, and asking again was a round trip for nothing.
 	const seat = await seatAmong(seats, claim, userId);
-	return contextFor(fetchFn, row, module, seats, seat);
+	const ctx = await contextFor(fetchFn, row, module, seats, seat);
+	return prior === undefined ? ctx : { ...ctx, prior };
 }
 
 /** Assemble a request's view of a table from rows already in hand. */
@@ -205,8 +215,25 @@ export interface TableView {
 	stamp: string;
 }
 
-export async function viewFor(db: Db, ctx: TableContext, sinceVersion: number): Promise<TableView> {
-	const events = await eventsSince(db, ctx.row.id, sinceVersion);
+/**
+ * The view a seat is handed, with the public history since its cursor.
+ *
+ * `landed` is for the request that has just run a command. A client that was
+ * up to date sent the version it held, the command took the table one past
+ * it, and the only event after that cursor is the one the command wrote, which
+ * the caller is holding. Asking the log for it was a query to be told what was
+ * already known (issue #2). Everybody else's history is read from the log.
+ */
+export async function viewFor(
+	db: Db,
+	ctx: TableContext,
+	sinceVersion: number,
+	landed?: CardTableEvent
+): Promise<TableView> {
+	const events =
+		landed && landed.version === sinceVersion + 1 && landed.version === ctx.row.version
+			? [landed]
+			: await eventsSince(db, ctx.row.id, sinceVersion);
 	return {
 		version: ctx.row.version,
 		state: ctx.module.project(ctx.state, ctx.seat?.id ?? null),
@@ -288,6 +315,9 @@ export async function runCommand(
 	/** Injectable for tests; production takes the platform's own randomness. */
 	rng?: () => number
 ) {
+	const admitted = ctx.seats
+		.filter((s) => s.status === 'admitted')
+		.map((s) => ({ id: s.id, isGm: s.isGm }));
 	let applied: unknown;
 	const result = await applyCommand(
 		db,
@@ -295,17 +325,20 @@ export async function runCommand(
 			tableId: ctx.row.id,
 			actorSeatId: ctx.seat?.id ?? null,
 			expectedVersion,
-			requestHash
+			requestHash,
+			loaded: { table: ctx.row, prior: ctx.prior }
 		},
 		(stored) => {
-			// Reduce from the *stored* state migrated and seat-reconciled, so a
-			// command never lands on a shape the game has not seen.
-			const migrated = ctx.module.migrate(stored, ctx.pack);
-			const admitted = ctx.seats
-				.filter((s) => s.status === 'admitted')
-				.map((s) => ({ id: s.id, isGm: s.isGm }));
-			const synced = ctx.module.syncSeats(migrated.state, admitted);
-			const outcome = ctx.module.reduce(synced, command, {
+			// A command never lands on a shape the game has not seen: it reduces
+			// from state that has been migrated and had its seats reconciled. When
+			// the shell reduces from the very row this request loaded, that work is
+			// already done and is `ctx.state`. When it had to read a newer row, the
+			// context is stale and the stored state is prepared here instead.
+			const prepared =
+				stored === ctx.row.state
+					? ctx.state
+					: ctx.module.syncSeats(ctx.module.migrate(stored, ctx.pack).state, admitted);
+			const outcome = ctx.module.reduce(prepared, command, {
 				actorSeatId: ctx.seat?.id ?? null,
 				rng: rng ?? cryptoRng
 			});

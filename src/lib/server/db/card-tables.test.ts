@@ -20,14 +20,14 @@ import {
 	expireByToken,
 	getCardTable,
 	getCardTableByToken,
+	getTableWithSeatsByToken,
 	listCardTablesForOwner,
 	listSeats,
 	rotateRoomToken,
-	saveTableState,
 	sweepExpiredTables,
 	touchCardTable
 } from './card-tables.ts';
-import { MAX_COMMANDS_PER_TABLE, MAX_TABLES_PER_OWNER } from '../../card-table-limits.ts';
+import { MAX_TABLES_PER_OWNER } from '../../card-table-limits.ts';
 
 function freshDb(): Db {
 	const sqlite = new Database(':memory:');
@@ -142,21 +142,59 @@ describe('the limits', () => {
 		});
 		expect(theirs.ok).toBe(true);
 	});
+});
 
-	it('stops accepting commands at the ceiling', async () => {
+describe('finding a table and its seats together', () => {
+	const sit = async (tableId: string, name: string, createdAt: number) => {
+		const [seat] = await db
+			.insert(schema.cardTableSeats)
+			.values({ tableId, name, status: 'admitted', createdAt: new Date(createdAt) })
+			.returning();
+		return seat;
+	};
+
+	it('gives the row and the seats in the order they sat down', async () => {
 		const row = await make();
-		// Reach the ceiling directly; playing there would take a hundred thousand
-		// card moves, which is the point of the number.
-		await db
-			.update(schema.cardTables)
-			.set({ commandCount: MAX_COMMANDS_PER_TABLE })
-			.where(eq(schema.cardTables.id, row.id));
-		// Distinguishable from a race, because a client that could not tell would
-		// retry a finished table forever.
-		expect(await saveTableState(db, row.id, 0, { more: true }, 5)).toEqual({
-			ok: false,
-			reason: 'exhausted'
-		});
+		await sit(row.id, 'Second', 2000);
+		await sit(row.id, 'First', 1000);
+
+		const found = await getTableWithSeatsByToken(db, row.roomToken);
+		expect(found?.row).toEqual(row);
+		expect(found?.seats.map((s) => s.name)).toEqual(['First', 'Second']);
+		// Nobody asked about a request, so there is no answer either way.
+		expect(found?.prior).toBeUndefined();
+	});
+
+	it('keeps each table to its own seats', async () => {
+		const row = await make();
+		const other = await make('Another game');
+		await sit(other.id, 'Elsewhere', 1000);
+		expect((await getTableWithSeatsByToken(db, row.roomToken))?.seats).toEqual([]);
+	});
+
+	it('says whether a request has run before, when asked', async () => {
+		const row = await make();
+		const other = await make('Another game');
+		const [event] = await db
+			.insert(schema.cardTableEvents)
+			.values({ tableId: row.id, version: 1, kind: 'move', requestHash: 'seen-before' })
+			.returning();
+
+		expect((await getTableWithSeatsByToken(db, row.roomToken, 'seen-before'))?.prior).toEqual(
+			event
+		);
+		// Looked for and absent is `null`, which is not the same as not looking.
+		expect((await getTableWithSeatsByToken(db, row.roomToken, 'brand-new'))?.prior).toBeNull();
+		// A request key belongs to its table.
+		expect((await getTableWithSeatsByToken(db, other.roomToken, 'seen-before'))?.prior).toBeNull();
+	});
+
+	it('says nothing for a token that was never issued, or a table that has expired', async () => {
+		expect(await getTableWithSeatsByToken(db, 'not-a-token', 'r')).toBeUndefined();
+		const row = await make();
+		await touchCardTable(db, row.id, Date.now() - TABLE_RETENTION_MS - 1000);
+		expect(await getTableWithSeatsByToken(db, row.roomToken)).toBeUndefined();
+		expect(await getTableWithSeatsByToken(db, row.roomToken, 'r')).toBeUndefined();
 	});
 });
 
@@ -310,72 +348,6 @@ describe('the owner’s controls', () => {
 		const row = await make();
 		await db.delete(schema.users).where(eq(schema.users.id, owner));
 		expect(await getCardTable(db, row.id)).toBeUndefined();
-	});
-});
-
-describe('saving state', () => {
-	it('bumps the version and counts the command', async () => {
-		const row = await make();
-		const saved = await saveTableState(db, row.id, 0, { zones: { a: 1 } }, 5);
-		expect(saved.ok).toBe(true);
-		if (!saved.ok) return;
-		expect(saved.table.version).toBe(1);
-		expect(saved.table.commandCount).toBe(1);
-		expect(saved.table.state).toEqual({ zones: { a: 1 } });
-	});
-
-	it('refuses a write built on a version someone has already moved past', async () => {
-		const row = await make();
-		await saveTableState(db, row.id, 0, { first: true }, 5);
-
-		// Whoever was still holding version 0 loses — "someone got there first",
-		// which is the only refusal this design has.
-		// A lost race is normal: re-sync and carry on.
-		expect(await saveTableState(db, row.id, 0, { second: true }, 5)).toEqual({
-			ok: false,
-			reason: 'conflict'
-		});
-		const current = await getCardTable(db, row.id);
-		expect(current?.state).toEqual({ first: true });
-		expect(current?.version).toBe(1);
-	});
-
-	it('says a deleted table is gone, not merely contended', async () => {
-		const row = await make();
-		await deleteCardTable(db, row.id, owner);
-		expect(await saveTableState(db, row.id, 0, {}, 5)).toEqual({ ok: false, reason: 'gone' });
-	});
-
-	it('keeps a table alive by being used', async () => {
-		const row = await make();
-		await touchCardTable(db, row.id, Date.now() - 60_000);
-		const before = (await getCardTable(db, row.id))!.lastActiveAt.getTime();
-		await saveTableState(db, row.id, 0, {}, 5);
-		expect((await getCardTable(db, row.id))!.lastActiveAt.getTime()).toBeGreaterThan(before);
-	});
-
-	it('cannot write an expired table back to life', async () => {
-		const row = await make();
-		await touchCardTable(db, row.id, Date.now() - TABLE_RETENTION_MS - 1000);
-		// Every read path already treats this table as gone; a client still
-		// holding its id and version must not be able to resurrect it.
-		expect(await saveTableState(db, row.id, 0, { sneaky: true }, 5)).toEqual({
-			ok: false,
-			reason: 'expired'
-		});
-	});
-
-	it('counts each command once, however many land', async () => {
-		const row = await make();
-		let version = 0;
-		for (let i = 0; i < 5; i++) {
-			const saved = await saveTableState(db, row.id, version, { i }, 5);
-			if (!saved.ok) throw new Error(saved.reason);
-			version = saved.table.version;
-		}
-		const current = await getCardTable(db, row.id);
-		expect(current?.version).toBe(5);
-		expect(current?.commandCount).toBe(5);
 	});
 });
 

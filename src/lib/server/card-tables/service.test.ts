@@ -174,6 +174,54 @@ describe('running a command', () => {
 		expect(JSON.stringify(res.event.data)).not.toMatch(/swords|cups|wands|pentacles/);
 	});
 
+	it('does not read the table again when the client is up to date', async () => {
+		const ctx = (await load(packFetch()))!;
+		statements.length = 0;
+		const res = await runCommand(
+			db,
+			ctx,
+			{ type: 'move', from: { zone: 'deck:player' }, to: 'discard:player' },
+			0,
+			'req-1',
+			seededRng(1)
+		);
+		expect(res.ok).toBe(true);
+		// The row the request loaded is the row the command builds on.
+		expect(statements.filter((q) => /^select .* from "card_tables"/i.test(q))).toEqual([]);
+	});
+
+	it('learns in its first trip that a retried command has already run', async () => {
+		const move = { type: 'move', from: { zone: 'deck:player' }, to: 'discard:player' };
+		const first = await runCommand(db, (await load(packFetch()))!, move, 0, 'req-1', seededRng(1));
+		expect(first.ok).toBe(true);
+
+		// The retry: same key, and a client that never heard the first answer.
+		statements.length = 0;
+		const ctx = (await loadTable(db, packFetch().fn, token, undefined, undefined, 'req-1'))!;
+		const again = await runCommand(db, ctx, move, 0, 'req-1', seededRng(1));
+		expect(again).toMatchObject({ ok: true, replayed: true });
+		// The table, its seats and the earlier event. Nothing is written.
+		expect(statements).toHaveLength(3);
+		expect(statements.filter((q) => !/^select/i.test(q))).toEqual([]);
+	});
+
+	it('leaves the state the request loaded exactly as it was', async () => {
+		const ctx = (await load(packFetch()))!;
+		const before = JSON.stringify(ctx.state);
+		const res = await runCommand(
+			db,
+			ctx,
+			{ type: 'move', from: { zone: 'deck:player' }, to: 'discard:player' },
+			0,
+			'req-1',
+			seededRng(1)
+		);
+		expect(res.ok).toBe(true);
+		// The route compares before and after (which picture the scene shows), so
+		// reducing from the loaded state must not be reducing *into* it.
+		expect(JSON.stringify(ctx.state)).toBe(before);
+	});
+
 	it('reduces from the stored state, not the one the request loaded', async () => {
 		const ctx = (await load(packFetch()))!;
 		await runCommand(
@@ -211,6 +259,40 @@ describe('what a viewer is handed', () => {
 		expect(state.zones['deck:player'].count).toBe(57);
 		expect(state.zones['deck:player'].cards).toBeUndefined();
 		expect(JSON.stringify(view)).not.toContain('swords-ace');
+	});
+
+	it('hands back the event a command just wrote without asking the log for it', async () => {
+		const ctx = (await load(packFetch()))!;
+		const res = await runCommand(
+			db,
+			ctx,
+			{ type: 'move', from: { zone: 'deck:player' }, to: 'discard:player' },
+			0,
+			'req-1',
+			seededRng(1)
+		);
+		if (!res.ok) throw new Error(res.reason);
+		const after = { ...ctx, row: res.table, state: res.state ?? ctx.state };
+
+		const asked = await viewFor(db, after, 0);
+		statements.length = 0;
+		const told = await viewFor(db, after, 0, res.event);
+		expect(statements).toEqual([]);
+		// The same answer the log gives, which is the point of being allowed to skip it.
+		expect(told).toEqual(asked);
+		expect(told.events).toEqual([{ version: 1, kind: 'move', data: res.event.data }]);
+	});
+
+	it('reads the log when the event in hand is not the whole of the news', async () => {
+		const ctx = (await load(packFetch()))!;
+		const move = { type: 'move', from: { zone: 'deck:player' }, to: 'discard:player' };
+		const first = await runCommand(db, ctx, move, 0, 'a', seededRng(1));
+		const second = await runCommand(db, ctx, move, 1, 'b', seededRng(1));
+		if (!first.ok || !second.ok) throw new Error('refused');
+		const after = { ...ctx, row: second.table, state: second.state ?? ctx.state };
+
+		// A client two versions behind is owed both events, not only the last.
+		expect((await viewFor(db, after, 0, second.event)).events).toHaveLength(2);
 	});
 
 	it('carries the version a client should send back as its cursor', async () => {

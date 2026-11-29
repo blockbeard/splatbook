@@ -19,10 +19,18 @@
  * Server-only.
  */
 
-import { and, asc, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import type { Db } from './entities.ts';
-import { cardTables, cardTableSeats, type CardTableRow, type CardTableSeat } from './schema.ts';
-import { MAX_COMMANDS_PER_TABLE, MAX_TABLES_PER_OWNER } from '../../card-table-limits.ts';
+import {
+	cardTableEvents,
+	cardTables,
+	cardTableSeats,
+	type CardTableEvent,
+	type CardTableRow,
+	type CardTableSeat
+} from './schema.ts';
+import { readTogether } from './read-together.ts';
+import { MAX_TABLES_PER_OWNER } from '../../card-table-limits.ts';
 
 /** Six weeks, in milliseconds — the retention window, matching Crawlspace. */
 export const TABLE_RETENTION_MS = 42 * 24 * 60 * 60 * 1000;
@@ -125,6 +133,72 @@ export async function getCardTableByToken(
 	const [row] = await db.select().from(cardTables).where(eq(cardTables.roomToken, token)).limit(1);
 	if (!row || isExpired(row, now)) return undefined;
 	return row;
+}
+
+/** A table, everybody at it, and whether a given request has run before. */
+export interface TableWithSeats {
+	row: CardTableRow;
+	/** Oldest first, the same order as `listSeats`. */
+	seats: CardTableSeat[];
+	/**
+	 * The event a request hash already produced at this table. `null` when the
+	 * hash was looked for and is not there; `undefined` when nobody asked.
+	 */
+	prior: CardTableEvent | null | undefined;
+}
+
+/**
+ * The table a token names, with its seats, in one trip to the database.
+ *
+ * Everything that acts on a table needs both: the row for its state, the seats
+ * to know who is asking. They were two queries, the second waiting on the id
+ * the first returned. Here the seats are found by the token as well, through a
+ * subquery, so neither needs the other's answer and `readTogether` can send
+ * them as one request on D1 (issue #2).
+ *
+ * A command also has to know whether its request hash has been seen, which is
+ * a third read with the same shape, so passing a `requestHash` adds it to the
+ * same trip. It is a lookup and not the lock: the unique index is still what
+ * stops a command landing twice (see `applyCommand`).
+ *
+ * Not a join, unlike `peekTableByToken`, because this one does carry the
+ * state, and a join would repeat that blob on every seat's row.
+ *
+ * Read-only, and an expired table reads as absent, like `getCardTableByToken`.
+ */
+export async function getTableWithSeatsByToken(
+	db: Db,
+	token: string,
+	requestHash?: string,
+	now: number = Date.now()
+): Promise<TableWithSeats | undefined> {
+	const theTable = db
+		.select({ id: cardTables.id })
+		.from(cardTables)
+		.where(eq(cardTables.roomToken, token));
+	const table = db.select().from(cardTables).where(eq(cardTables.roomToken, token)).limit(1);
+	const seated = db
+		.select()
+		.from(cardTableSeats)
+		.where(inArray(cardTableSeats.tableId, theTable))
+		.orderBy(asc(cardTableSeats.createdAt));
+
+	if (requestHash === undefined) {
+		const [[row], seats] = await readTogether(db, [table, seated]);
+		if (!row || isExpired(row, now)) return undefined;
+		return { row, seats, prior: undefined };
+	}
+
+	const seen = db
+		.select()
+		.from(cardTableEvents)
+		.where(
+			and(inArray(cardTableEvents.tableId, theTable), eq(cardTableEvents.requestHash, requestHash))
+		)
+		.limit(1);
+	const [[row], seats, [prior]] = await readTogether(db, [table, seated, seen]);
+	if (!row || isExpired(row, now)) return undefined;
+	return { row, seats, prior: prior ?? null };
 }
 
 /** What a poll needs to decide whether anything has changed. */
@@ -338,27 +412,10 @@ export async function listSeats(db: Db, tableId: string): Promise<CardTableSeat[
 }
 
 /**
- * Persist a new state blob, bumping the version.
+ * Why a table's state could not be saved.
  *
- * The version is the optimistic-concurrency counter: a caller passes the
- * version it believed it was working from, and a write against a stale version
- * fails rather than clobbering whoever got there first. That is the whole
- * mechanism behind "someone got there first" being the only refusal this design
- * has, and it is enforced by the WHERE clause rather than by a read-then-write.
- *
- * The command ceiling rides in the same clause. A very long session is a few
- * thousand card moves; a hundred thousand is unreachable by play and reachable
- * by a script, so a table that meets it stops accepting rather than growing
- * without end. Nobody at a real table will ever see it.
- *
- * **Why this returns a reason rather than nothing.** Three different conditions
- * make the same UPDATE match no rows, and a caller has to tell them apart.
- * Losing a race is normal — the client re-syncs and carries on, which is the
- * "someone got there first" this design accepts as its only refusal. A table
- * that has expired or exhausted its commands is *finished*, and a client unable
- * to tell the difference would retry it forever. So a failed write spends one
- * extra read to say which it was, on the path where being wrong is expensive
- * and being slow costs nothing.
+ * The saving itself is `applyCommand`'s, in `card-table-commands.ts`, where the
+ * state and the event that describes the change are written as one unit.
  */
 export type SaveRefusal =
 	/** Somebody else's command landed first. Re-sync and try again. */
@@ -369,47 +426,3 @@ export type SaveRefusal =
 	| 'expired'
 	/** It has accepted all the commands it ever will. */
 	| 'exhausted';
-
-export type SaveResult = { ok: true; table: CardTableRow } | { ok: false; reason: SaveRefusal };
-
-export async function saveTableState(
-	db: Db,
-	id: string,
-	expectedVersion: number,
-	state: unknown,
-	stateVersion: number,
-	now: number = Date.now()
-): Promise<SaveResult> {
-	const [row] = await db
-		.update(cardTables)
-		.set({
-			state,
-			stateVersion,
-			version: expectedVersion + 1,
-			// Incremented in SQL rather than read-then-written, so two commands
-			// landing together cannot both write the same count back.
-			commandCount: sql`${cardTables.commandCount} + 1`,
-			lastActiveAt: new Date(now)
-		})
-		.where(
-			and(
-				eq(cardTables.id, id),
-				eq(cardTables.version, expectedVersion),
-				// An expired table cannot be written back to life. Without this, a
-				// client holding an id and a version could resurrect a table every
-				// read path already treats as gone.
-				gte(cardTables.lastActiveAt, new Date(now - TABLE_RETENTION_MS)),
-				lt(cardTables.commandCount, MAX_COMMANDS_PER_TABLE)
-			)
-		)
-		.returning();
-	if (row) return { ok: true, table: row };
-
-	// Nothing matched. One read to say why, so a caller can tell a race worth
-	// retrying from a table it should stop asking about.
-	const current = await getCardTable(db, id);
-	if (!current) return { ok: false, reason: 'gone' };
-	if (isExpired(current, now)) return { ok: false, reason: 'expired' };
-	if (current.commandCount >= MAX_COMMANDS_PER_TABLE) return { ok: false, reason: 'exhausted' };
-	return { ok: false, reason: 'conflict' };
-}
