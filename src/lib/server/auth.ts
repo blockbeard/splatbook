@@ -93,8 +93,15 @@ function devLogin(db: Db): Provider {
 	});
 }
 
+/**
+ * Discord names itself in its sign-in reply (`iss`, RFC 9207), and Auth.js
+ * rejects the reply unless the provider's issuer matches. Its built-in Discord
+ * provider sets none, so without this every Discord sign-in fails.
+ */
+const DISCORD_ISSUER = 'https://discord.com';
+
 /** Build the enabled providers for this environment. */
-function buildProviders(e: AuthEnv, db: Db): Provider[] {
+export function buildProviders(e: AuthEnv, db: Db): Provider[] {
 	const ids = enabledProviderIds(e);
 	const providers: Provider[] = [];
 	if (ids.includes('dev')) providers.push(devLogin(db));
@@ -102,7 +109,13 @@ function buildProviders(e: AuthEnv, db: Db): Provider[] {
 		providers.push(Google({ clientId: e.AUTH_GOOGLE_ID, clientSecret: e.AUTH_GOOGLE_SECRET }));
 	}
 	if (ids.includes('discord')) {
-		providers.push(Discord({ clientId: e.AUTH_DISCORD_ID, clientSecret: e.AUTH_DISCORD_SECRET }));
+		providers.push(
+			Discord({
+				clientId: e.AUTH_DISCORD_ID,
+				clientSecret: e.AUTH_DISCORD_SECRET,
+				issuer: DISCORD_ISSUER
+			})
+		);
 	}
 	return providers;
 }

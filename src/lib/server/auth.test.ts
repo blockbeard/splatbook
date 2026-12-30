@@ -5,7 +5,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { enabledProviderIds, applyTokenId, applySessionId } from './auth.ts';
+import { enabledProviderIds, buildProviders, applyTokenId, applySessionId } from './auth.ts';
+import type { Db } from './db/entities.ts';
 
 describe('enabledProviderIds', () => {
 	it('enables dev-login by default with an empty environment', () => {
@@ -38,6 +39,14 @@ describe('enabledProviderIds', () => {
 				AUTH_DISCORD_SECRET: 'd'
 			})
 		).toEqual(['google', 'discord']);
+	});
+});
+
+describe('buildProviders', () => {
+	it("names Discord as its own issuer, so Auth.js accepts Discord's reply", () => {
+		const env = { AUTH_DEV_LOGIN: 'false', AUTH_DISCORD_ID: 'd', AUTH_DISCORD_SECRET: 'd' };
+		const [discord] = buildProviders(env, {} as Db) as { options?: { issuer?: string } }[];
+		expect(discord.options?.issuer).toBe('https://discord.com');
 	});
 });
 
