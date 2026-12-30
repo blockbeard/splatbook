@@ -716,6 +716,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signing in with Discord works again.** Discord began naming itself in its
+  sign-in reply, and the sign-in library turned down any reply it didn't
+  expect. Google was never affected.
 - **Tests of Fate appear sooner.** Outside a Challenge the table was asked
   about every three seconds, so each card of a Test of Fate reached everyone
   else up to three seconds late. Now any change keeps the table on the
