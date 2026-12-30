@@ -1170,6 +1170,14 @@ These came out of the card table's first live test, a GM and three players on
   nymph desire tables now head their own entries rather than the Harpy's and
   the Mimic's. Stonetop declares no hoists and regenerates byte-identical.
 
+### Security
+
+- **Packages with published flaws updated**: Auth.js, SvelteKit 2.70.4, Vite,
+  wrangler and the packages under them. What's left on `npm audit` for the live
+  site is fixed only in SvelteKit 3, which Auth.js doesn't support yet. None of
+  it reaches Splatbook: there are no catch-all routes, no remote functions, and
+  no visitor's text in a prerendered page's cache header.
+
 ## [2.3.2] - 2026-08-07
 
 **The reading pass** — Chris read the book in its own app and the app

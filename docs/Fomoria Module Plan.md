@@ -1,5 +1,9 @@
 # Fomoria — module plan (draft)
 
+> **PARKED, 23 December 2026 (Chris's call).** The module isn't being built: Splatbook is being
+> cut back to rules reference, search, GM screens and the card table. This draft was never
+> reviewed, nothing was started in the code, and nothing has been deleted.
+
 *Drafted 2026-11-11 in a Markdown Extractions session, from a look at the Splatbook
 working copy (last commit `043598f`, 9 September) and the Fomoria extraction. Status:
 **draft, not reviewed.** The commit-by-commit sequencing goes in a "Fomoria

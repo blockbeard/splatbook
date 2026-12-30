@@ -1,5 +1,8 @@
 # Laughter of the Fairy Princess — implementation plan (commit by commit)
 
+> **PARKED, 23 December 2026 (Chris's call).** Don't start anything in this queue. See the note
+> at the top of [[Laughter Module Plan]].
+
 *Drafted 2026-07-19. **Deliberately separate** from [[App Implementation Plan]]
 while Stonetop work is still heavy there (Chris's call, 2026-07-19): this file
 is the whole Laughter queue, with its own local commit numbers. When a Laughter

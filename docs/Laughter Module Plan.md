@@ -1,5 +1,10 @@
 # Laughter of the Fairy Princess — module plan (draft)
 
+> **PARKED, 23 December 2026 (Chris's call).** No work is planned on this module or on the
+> book. B/X is out of favour for now, replaced by PbtA. Nothing was started in the code, and
+> nothing has been deleted. The book's repo, `blockbeard/laughter-book`, is archived
+> (read-only) on GitHub; unarchive it there to pick the book up again.
+
 *Drafted 2026-07-19 from the planning session of 2026-07-18. Status: reviewed
 2026-07-19 — the design record for the module. The commit-by-commit sequencing
 lives in [[Laughter Implementation Plan]], kept separate from [[App

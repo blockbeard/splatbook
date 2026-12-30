@@ -22,7 +22,7 @@
  */
 
 import { build } from 'esbuild';
-import { Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { drizzle } from 'drizzle-orm/d1';
 import { encode } from '@auth/core/jwt';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -68,7 +68,7 @@ await build({
 
 const SECRET = 'profile-secret-'.padEnd(48, 'x');
 const INSPECTOR = 9239;
-const mf = new Miniflare({
+const mf = new Miniflare(convertV4MiniflareOptions({
 	// Listed by hand: the bundle keeps one non-literal `import()` (the node-only
 	// SQLite driver in `db/index.ts`), which Miniflare's module finder refuses.
 	modules: [{ type: 'ESModule', path: bundle }],
@@ -87,7 +87,7 @@ const mf = new Miniflare({
 		}
 	},
 	inspectorPort: INSPECTOR
-});
+}));
 
 /* ---- A fresh database and a seeded table ------------------------------------- */
 

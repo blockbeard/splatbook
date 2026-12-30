@@ -16,7 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { drizzle } from 'drizzle-orm/d1';
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import * as schema from '../db/schema';
@@ -85,11 +85,13 @@ describe.skipIf(process.env.NO_WORKERD === '1')('the card table on D1', () => {
 	let gmClaim: { seatId: string; secret: string };
 
 	beforeAll(async () => {
-		mf = new Miniflare({
-			modules: true,
-			script: 'export default { fetch() { return new Response(null); } }',
-			d1Databases: { DB: 'card-table-budget' }
-		});
+		mf = new Miniflare(
+			convertV4MiniflareOptions({
+				modules: true,
+				script: 'export default { fetch() { return new Response(null); } }',
+				d1Databases: { DB: 'card-table-budget' }
+			})
+		);
 		const raw = (await mf.getD1Database('DB')) as unknown as D1Database;
 		const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
 			entries: { tag: string }[];
